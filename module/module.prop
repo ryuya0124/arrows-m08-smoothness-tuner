@@ -1,0 +1,7 @@
+id=m08_smooth_tune
+name=arrows M08 Smoothness Tuner
+version=v1.0.0
+versionCode=100
+author=ryuya
+description=M08 (MT6897) 向けに動作を変えず引っかかりを軽減する安全なスケジューラ・uclamp・core_ctl・メモリ・常温サーマル緩和モジュール（高温保護は維持、再起動で完全復帰）
+updateJson=https://raw.githubusercontent.com/ryuya0124/arrows-m08-smoothness-tuner/main/update.json
