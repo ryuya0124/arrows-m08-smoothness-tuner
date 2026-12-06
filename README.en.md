@@ -40,7 +40,7 @@ Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existin
 7. **60Hz video 1Hz-drop guard** (`sf_60hz_guard`): Syncs `min_refresh_rate=60.0` only while 60Hz mode is selected (auto-cleared when returning to 120Hz/auto).
 8. **60Hz SurfaceFlinger tuning** (`sf_60hz_timing`, soft reboot): Restores 60Hz SF duration (23.6ms → 15.6ms), sets `min_60_mml=180`, `min_60=160`, and `debug.sf.latch_unsignaled=1`.
 9. **90Hz SurfaceFlinger tuning** (`sf_90hz_timing`, soft reboot): Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default).
-10. **Sleep notification delay fix** (`sleep_notif_fix`): Disables M08's aggressive 60s Deep Doze (keeping Light Doze power saving enabled) and sets `app_standby_enabled=0` so messaging apps aren't demoted to `RARE`/`RESTRICTED` buckets.
+10. **AOSP standard Doze timing** (`sleep_notif_fix`): Replaces M08’s aggressive 60s Deep Doze timers with standard AOSP `device_idle_constants` (~64m stillness before Deep Doze, 15m max Light Doze, 5–10m maintenance windows) while keeping Deep Doze, Light Doze, and App Standby enabled.
 11. **Soft-reboot persistence** (`soft_reboot_keep`): Ultra-lightweight watchdog (`watch.sh`) keeps tuning active across soft reboots; full reboot always clears all module effects.
 
 ### 3. ART Pre-optimization (Companion App)

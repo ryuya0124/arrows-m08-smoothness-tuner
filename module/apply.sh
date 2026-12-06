@@ -280,14 +280,18 @@ ensure_config
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.90 19200000
     fi
 
-    # 8. スリープ中通知遅延の修正（60秒即 Deep Doze のみ無効化し Light Doze は維持＋App Standby 降格防止）
+    # 8. スリープ中通知遅延の修正（M08 独自の 60 秒即 Deep Doze を AOSP 標準タイマーへ正常化）
+    AOSP_IDLE_CONST="light_after_inactive_to=180000,light_idle_to=300000,light_max_idle_to=900000,inactive_to=1800000,sensing_to=240000,locating_to=30000,motion_inactive_to=600000,idle_after_inactive_to=1800000,idle_pending_to=300000,max_idle_pending_to=600000,idle_to=3600000,max_idle_to=21600000,min_time_to_alarm=3600000"
     if [ "$sleep_notif_fix" = "1" ]; then
-        cmd deviceidle disable deep </dev/null >/dev/null 2>&1 || true
+        cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true
         cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true
-        settings put global app_standby_enabled 0 </dev/null >/dev/null 2>&1 || true
+        settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true
+        settings put global device_idle_constants "$AOSP_IDLE_CONST" </dev/null >/dev/null 2>&1 || true
     else
         cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true
+        cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true
         settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true
+        settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true
     fi
 
     # 9. 60Hz 設定時の group 8 誤切替ガードを同期
@@ -312,7 +316,9 @@ ensure_config
     echo "watchdog=$watch_state"
     echo "mounts: thermal=$thermal_mount app_opt=$appopt_mount (cpu=$app_opt_cpu_unlock rr=$app_opt_rr_unlock)"
     echo "60hz_guard=$guard_state (peak=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null) min=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null))"
-    echo "sleep_notif: deep_doze=$(cmd deviceidle enabled deep </dev/null 2>/dev/null) light_doze=$(cmd deviceidle enabled light </dev/null 2>/dev/null) app_standby=$(settings get global app_standby_enabled </dev/null 2>/dev/null)"
+    idle_mode="stock"
+    [ -n "$(settings get global device_idle_constants </dev/null 2>/dev/null | grep 'inactive_to=1800000')" ] && idle_mode="aosp"
+    echo "sleep_notif: doze_profile=$idle_mode deep=$(cmd deviceidle enabled deep </dev/null 2>/dev/null) light=$(cmd deviceidle enabled light </dev/null 2>/dev/null)"
     echo "sf_prop: 60=$(getprop vendor.debug.sf.dynamic_duration.sf.late.60) 90=$(getprop vendor.debug.sf.dynamic_duration.sf.late.90) mml=$(getprop vendor.debug.sf.cpupolicy.min_60_mml) latch=$(getprop debug.sf.latch_unsignaled)"
     echo "rt_uclamp=$(cat /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null)"
     echo "top-app: min=$(cat /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null)"

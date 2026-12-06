@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.1.1 (2026-12-07)
+
+- **スリープ中通知修正（`sleep_notif_fix`）を AOSP 標準 Doze 準拠へ改善しました**
+  - Deep Doze や App Standby を無効化するのではなく、M08 独自の超攻撃的タイマー（画面消灯 60 秒で即 Deep Doze）を `device_idle_constants` により **AOSP 標準値** へ正常化します
+    - `inactive_to=30m` / `sensing_to=4m` / `locating_to=30s` / `motion_inactive_to=10m` / `idle_after_inactive_to=30m`（完全静止約 64 分後に Deep Doze）
+    - `light_after_inactive_to=3m` / `light_max_idle_to=15m` / `idle_pending_to=5m` / `max_idle_pending_to=10m` / `min_time_to_alarm=1h`
+  - Deep Doze・Light Doze・App Standby はすべて AOSP 通り有効なまま動作するため、長時間の就寝時省電力と日常の確実な通知受信を両立します（OFF 時は `device_idle_constants` を削除して即座に M08 標準へ復元）
+
 ## v2.1.0 (2026-12-07)
 
 - **スリープ中通知遅延の修正トグル（`sleep_notif_fix`）をモジュールおよび設定アプリへ追加しました**

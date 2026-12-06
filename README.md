@@ -53,8 +53,8 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
    - 60Hz 描画期限を 23.6ms → 15.6ms へ短縮し、`min_60_mml=180`・`min_60=160`・`debug.sf.latch_unsignaled=1` を適用
 9. **90Hz SurfaceFlinger 最適化** (`sf_90hz_timing`) ※ソフトリブート後に反映
    - 90Hz 描画期限を 19.2ms → 13.1ms（MediaTek 標準値）へ復元
-10. **スリープ中通知遅延の修正** (`sleep_notif_fix`)
-    - 画面消灯約 60 秒で即突入する M08 の Deep Doze のみ無効化し（Light Doze 省電力は維持）、`app_standby_enabled=0` で LINE 等の `RARE`/`RESTRICTED` 降格を防止
+10. **スリープ中通知の AOSP 標準化** (`sleep_notif_fix`)
+    - M08 独自の 60 秒即 Deep Doze タイマーを AOSP 標準（静止約 64 分後・Light 最大 15 分・メンテ 5〜10 分）へ正常化し、省電力を維持しつつ通知遅延を解消
 11. **ソフトリブート後の自動維持** (`soft_reboot_keep`)
     - 超軽量ウォッチドッグ（`watch.sh`）により、ソフトリブート後も設定を自動維持（フルリブート時は必ず解除）
 

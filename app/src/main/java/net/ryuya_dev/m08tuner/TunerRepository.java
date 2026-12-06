@@ -510,15 +510,15 @@ public final class TunerRepository {
                 .append(" && printf '%s' '").append(confLines).append("' > ").append(CONF_FILE)
                 .append(" && chmod 0644 ").append(CONF_FILE)
                 .append(" && if [ -f ").append(MOD_DIR).append("/apply.sh ]; then sh ").append(MOD_DIR).append("/apply.sh app-toggle; fi");
-        // 旧版モジュール導入中でもスリープ通知修正の切替だけは即時反映する
+        // 旧版モジュール導入中でもスリープ通知の AOSP 標準化切替だけは即時反映する
         if (KEY_SLEEP_NOTIF.equals(key)) {
+            cmd.append(" && cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true")
+                    .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true")
+                    .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true");
             if (enabled) {
-                cmd.append(" && cmd deviceidle disable deep </dev/null >/dev/null 2>&1 || true")
-                        .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true")
-                        .append("; settings put global app_standby_enabled 0 </dev/null >/dev/null 2>&1 || true");
+                cmd.append("; settings put global device_idle_constants 'light_after_inactive_to=180000,light_idle_to=300000,light_max_idle_to=900000,inactive_to=1800000,sensing_to=240000,locating_to=30000,motion_inactive_to=600000,idle_after_inactive_to=1800000,idle_pending_to=300000,max_idle_pending_to=600000,idle_to=3600000,max_idle_to=21600000,min_time_to_alarm=3600000' </dev/null >/dev/null 2>&1 || true");
             } else {
-                cmd.append(" && cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true")
-                        .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true");
+                cmd.append("; settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true");
             }
         }
         return RootShell.run(cmd.toString(), 30_000L);

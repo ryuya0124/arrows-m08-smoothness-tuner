@@ -12,7 +12,9 @@ if [ -f "$MODDIR/.managed_min_rr" ]; then
     rm -f "$MODDIR/.managed_min_rr"
 fi
 cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true
+cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true
 settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true
+settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true
 nsenter -t 1 -m -- umount /product/etc/app_opt_config-fuji.xml 2>/dev/null || true
 nsenter -t 1 -m -- umount /vendor/etc/thermal/thermal.conf 2>/dev/null || true
 stop thermal_core 2>/dev/null || true

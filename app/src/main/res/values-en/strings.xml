@@ -73,8 +73,8 @@
     <string name="feat_sf_90hz_title">90Hz SurfaceFlinger tuning</string>
     <string name="feat_sf_90hz_desc">Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default) to reduce frame latency. Requires soft reboot.</string>
 
-    <string name="feat_sleep_notif_title">Fix sleep notification delays</string>
-    <string name="feat_sleep_notif_desc">Disables aggressive 60s Deep Doze (keeps Light Doze power saving) and prevents App Standby from demoting messaging apps.</string>
+    <string name="feat_sleep_notif_title">AOSP standard Doze timing</string>
+    <string name="feat_sleep_notif_desc">Replaces M08’s aggressive 60s Deep Doze timers with standard AOSP timings (~64m stillness, 15m max Light Doze) to keep battery savings without missed notifications.</string>
 
     <string name="feat_soft_reboot_keep_title">Persist across soft reboot</string>
     <string name="feat_soft_reboot_keep_desc">Runs lightweight watchdog to keep tuning after soft reboots (always clears on full reboot).</string>
