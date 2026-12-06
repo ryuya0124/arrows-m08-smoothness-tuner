@@ -1,7 +1,7 @@
 id=m08_smooth_tune
 name=arrows M08 Smoothness Tuner
-version=v1.0.3
-versionCode=103
+version=v2.0.0
+versionCode=200
 author=ryuya
-description=M08 (MT6897) 向けに引っかかり軽減・60Hz動画フレーム落ち対策を行う安全なチューニングモジュール（ソフトリブート維持、フルリブートで完全復帰）
+description=M08 (MT6897) 向けに引っかかり軽減・app_opt解除・60Hz/90Hz動画対策を機能別に個別ON/OFFできる安全チューニングモジュール（専用設定アプリ対応、ソフトリブート維持）
 updateJson=https://raw.githubusercontent.com/ryuya0124/arrows-m08-smoothness-tuner/main/update.json

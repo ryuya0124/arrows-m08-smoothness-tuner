@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""arrows M08 Smoothness Tuner の KernelSU モジュール ZIP と SHA256SUMS.txt を生成する。"""
+"""arrows M08 Smoothness Tuner の KernelSU モジュール ZIP・設定 APK・SHA256SUMS.txt を生成する。"""
 
 from hashlib import sha256
 from pathlib import Path
+import shutil
 import zipfile
 
 UPDATE_BINARY = """#!/sbin/sh
@@ -53,10 +54,23 @@ def main() -> None:
             mode = 0o755 if path.suffix == ".sh" else 0o644
             add_bytes(zf, rel, path.read_bytes(), mode)
 
-    digest = sha256(zip_path.read_bytes()).hexdigest()
+    checksum_lines = []
+    zip_digest = sha256(zip_path.read_bytes()).hexdigest()
+    checksum_lines.append(f"{zip_digest}  {zip_name}")
+    print(f"ZIP: {zip_path} {zip_digest}")
+
+    # 署名済みリリース APK が存在する場合は dist へ配置して SHA256SUMS.txt へ含める
+    apk_src = root / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+    if apk_src.is_file():
+        apk_name = f"arrows-m08-smoothness-tuner-{version}-release.apk"
+        apk_dst = dist_dir / apk_name
+        shutil.copy2(apk_src, apk_dst)
+        apk_digest = sha256(apk_dst.read_bytes()).hexdigest()
+        checksum_lines.append(f"{apk_digest}  {apk_name}")
+        print(f"APK: {apk_dst} {apk_digest}")
+
     checksum_path = dist_dir / "SHA256SUMS.txt"
-    checksum_path.write_text(f"{digest}  {zip_name}\n", encoding="utf-8")
-    print(f"ZIP: {zip_path} {digest}")
+    checksum_path.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

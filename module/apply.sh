@@ -1,12 +1,55 @@
 #!/system/bin/sh
-# arrows M08 (MT6897) 向け安全パフォーマンス・滑らかさ・60Hz 動画対策適用スクリプト
+# arrows M08 (MT6897) 向け機能別 ON/OFF 対応チューニング適用スクリプト
 
 MODDIR=${0%/*}
 LOG="$MODDIR/last_apply.log"
+CONF_DIR="/data/adb/m08_smooth_tune"
+CONF_FILE="$CONF_DIR/config.conf"
 REASON=${1:-manual}
 MANAGED_MIN_FLAG="$MODDIR/.managed_min_rr"
 SETTINGS_STAMP="$MODDIR/.settings_stamp"
 SETTINGS_XML="/data/system/users/0/settings_system.xml"
+
+# 既定値（設定ファイルがない場合はすべて有効）
+uclamp_tune=1
+core_ctl_tune=1
+vm_tune=1
+thermal_cap_relax=1
+app_opt_cpu_unlock=1
+app_opt_rr_unlock=1
+sf_60hz_guard=1
+sf_60hz_timing=1
+sf_90hz_timing=1
+soft_reboot_keep=1
+
+ensure_config() {
+    mkdir -p "$CONF_DIR" 2>/dev/null || true
+    if [ ! -f "$CONF_FILE" ]; then
+        cat <<'EOF' > "$CONF_FILE"
+uclamp_tune=1
+core_ctl_tune=1
+vm_tune=1
+thermal_cap_relax=1
+app_opt_cpu_unlock=1
+app_opt_rr_unlock=1
+sf_60hz_guard=1
+sf_60hz_timing=1
+sf_90hz_timing=1
+soft_reboot_keep=1
+EOF
+        chmod 0644 "$CONF_FILE" 2>/dev/null || true
+    fi
+    # 許可されたキーかつ 0/1 のみ読み込む
+    while IFS='=' read -r k v; do
+        case "$k" in
+            uclamp_tune|core_ctl_tune|vm_tune|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|soft_reboot_keep)
+                case "$v" in
+                    0|1) eval "$k=$v" ;;
+                esac
+                ;;
+        esac
+    done < "$CONF_FILE"
+}
 
 write_val() {
     [ -f "$1" ] || return 0
@@ -24,86 +67,222 @@ set_prop_safe() {
 }
 
 sync_60hz_guard() {
-    # 端末設定が 60Hz のときだけ min_refresh_rate=60.0 を連動させ group 8 誤切替を防ぐ
-    # 120Hz / 自動へ戻した場合は自動解除し、1Hz LTPO 省電力を維持する
-    peak=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null)
-    min=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null)
-    changed=0
-    case "$peak" in
-        60|60.0|60.00*)
-            if [ -z "$min" ] || [ "$min" = "null" ] || [ "$min" = "0" ] || [ "$min" = "0.0" ]; then
-                settings --user 0 put system min_refresh_rate 60.0 </dev/null >/dev/null 2>&1 || true
-                : > "$MANAGED_MIN_FLAG"
-                changed=1
-            fi
-            ;;
-        *)
-            if [ -f "$MANAGED_MIN_FLAG" ]; then
-                settings --user 0 delete system min_refresh_rate </dev/null >/dev/null 2>&1 || true
-                rm -f "$MANAGED_MIN_FLAG"
-                changed=1
-            fi
-            ;;
-    esac
-    [ "$changed" = "1" ] && sleep 1
+    if [ "$sf_60hz_guard" = "1" ]; then
+        peak=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null)
+        min=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null)
+        changed=0
+        case "$peak" in
+            60|60.0|60.00*)
+                if [ -z "$min" ] || [ "$min" = "null" ] || [ "$min" = "0" ] || [ "$min" = "0.0" ]; then
+                    settings --user 0 put system min_refresh_rate 60.0 </dev/null >/dev/null 2>&1 || true
+                    : > "$MANAGED_MIN_FLAG"
+                    changed=1
+                fi
+                ;;
+            *)
+                if [ -f "$MANAGED_MIN_FLAG" ]; then
+                    settings --user 0 delete system min_refresh_rate </dev/null >/dev/null 2>&1 || true
+                    rm -f "$MANAGED_MIN_FLAG"
+                    changed=1
+                fi
+                ;;
+        esac
+        [ "$changed" = "1" ] && sleep 1
+    else
+        if [ -f "$MANAGED_MIN_FLAG" ]; then
+            settings --user 0 delete system min_refresh_rate </dev/null >/dev/null 2>&1 || true
+            rm -f "$MANAGED_MIN_FLAG"
+            sleep 1
+        fi
+    fi
     [ -f "$SETTINGS_XML" ] && touch -r "$SETTINGS_XML" "$SETTINGS_STAMP" 2>/dev/null || touch "$SETTINGS_STAMP" 2>/dev/null || true
 }
+
+manage_watchdog() {
+    wpid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
+    if [ "$soft_reboot_keep" = "1" ]; then
+        if [ -z "$wpid" ] || [ ! -d "/proc/$wpid" ]; then
+            setsid sh "$MODDIR/watch.sh" </dev/null >/dev/null 2>&1 &
+            sleep 0.2
+        fi
+    else
+        if [ -n "$wpid" ] && [ -d "/proc/$wpid" ]; then
+            kill "$wpid" 2>/dev/null || true
+        fi
+        rm -f "$MODDIR/.watch.pid"
+        rm -rf "$MODDIR/.watch.lock"
+    fi
+}
+
+ensure_config
 
 {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] m08_smooth_tune apply start (reason=$REASON)"
 
     # 1. RT スレッドとフォアグラウンド／トップアプリの uclamp 最適化
-    write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 384
-    write_val /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
-    write_val /dev/cpuctl/top-app/cpu.uclamp.min 15
-    write_val /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
-    write_val /dev/cpuctl/foreground/cpu.uclamp.min 20
+    if [ "$uclamp_tune" = "1" ]; then
+        write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 384
+        write_val /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
+        write_val /dev/cpuctl/top-app/cpu.uclamp.min 15
+        write_val /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
+        write_val /dev/cpuctl/foreground/cpu.uclamp.min 20
+    else
+        write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 0
+        write_val /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 0
+        write_val /dev/cpuctl/top-app/cpu.uclamp.min 0
+        write_val /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 0
+        write_val /dev/cpuctl/foreground/cpu.uclamp.min 0
+    fi
 
     # 2. Big / Medium コアの移行性改善（Big コア隔離の解除）
-    write_val /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 1
-    write_val /sys/devices/system/cpu/cpu4/core_ctl/up_thres 70
-    write_val /sys/devices/system/cpu/cpu0/core_ctl/up_thres 70
+    if [ "$core_ctl_tune" = "1" ]; then
+        write_val /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 1
+        write_val /sys/devices/system/cpu/cpu4/core_ctl/up_thres 70
+        write_val /sys/devices/system/cpu/cpu0/core_ctl/up_thres 70
+    else
+        write_val /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 0
+        write_val /sys/devices/system/cpu/cpu4/core_ctl/up_thres 100
+        write_val /sys/devices/system/cpu/cpu0/core_ctl/up_thres 80
+    fi
 
     # 3. RAM 12GB 向けのメモリ・ZRAM スワップ適正化
-    write_val /proc/sys/vm/swappiness 40
-    write_val /proc/sys/vm/vfs_cache_pressure 60
-    write_val /proc/sys/vm/watermark_scale_factor 30
+    if [ "$vm_tune" = "1" ]; then
+        write_val /proc/sys/vm/swappiness 40
+        write_val /proc/sys/vm/vfs_cache_pressure 60
+        write_val /proc/sys/vm/watermark_scale_factor 30
+    else
+        write_val /proc/sys/vm/swappiness 100
+        write_val /proc/sys/vm/vfs_cache_pressure 100
+        write_val /proc/sys/vm/watermark_scale_factor 95
+    fi
 
     # 4. 常温 10℃ / 36℃ の過剰な CPU キャップのみ緩和（HW保護・Tj 85℃・42℃以上の段階制御は完全維持）
     SRC_THERMAL=/vendor/etc/thermal/thermal.conf
+    STOCK_THERMAL="$MODDIR/thermal_stock.conf"
     MOD_THERMAL="$MODDIR/thermal_safe.conf"
-    if [ -f "$SRC_THERMAL" ]; then
-        if [ ! -f "$MOD_THERMAL" ]; then
-            cp "$SRC_THERMAL" "$MOD_THERMAL"
-            sed -i 's/threshold= \[10000, 47000, 56000\]/threshold= [45000, 48000, 56000]/' "$MOD_THERMAL"
-            sed -i 's/threshold= \[10000, 36000, 38000, 40000, 42000, 46000, 48000\]/threshold= [42000, 44000, 45000, 46000, 47000, 48000, 50000]/g' "$MOD_THERMAL"
-            chmod 0644 "$MOD_THERMAL"
-            chcon --reference="$SRC_THERMAL" "$MOD_THERMAL" 2>/dev/null || true
+    if [ "$thermal_cap_relax" = "1" ]; then
+        if [ -f "$SRC_THERMAL" ]; then
+            if [ ! -f "$STOCK_THERMAL" ]; then
+                if grep -q "$SRC_THERMAL" /proc/1/mountinfo 2>/dev/null; then
+                    nsenter -t 1 -m -- umount "$SRC_THERMAL" 2>/dev/null || true
+                fi
+                nsenter -t 1 -m -- cat "$SRC_THERMAL" > "$STOCK_THERMAL" 2>/dev/null || cp "$SRC_THERMAL" "$STOCK_THERMAL"
+                chmod 0644 "$STOCK_THERMAL"
+            fi
+            if [ ! -f "$MOD_THERMAL" ]; then
+                cp "$STOCK_THERMAL" "$MOD_THERMAL"
+                sed -i 's/freq= \[1800000, 1500000, 1200000\]/freq= [2200000, 1500000, 1200000]/' "$MOD_THERMAL"
+                sed -i 's/threshold= \[10000, 36000, 38000, 40000, 42000, 46000, 48000\]/threshold= [10000, 42000, 44000, 45000, 46000, 47000, 48000]/g' "$MOD_THERMAL"
+                sed -i 's/freq= \[2850000, 2300000, 2200000, 2000000, 1800000, 1600000, 1200000\]/freq= [3200000, 2300000, 2200000, 2000000, 1800000, 1600000, 1200000]/' "$MOD_THERMAL"
+                sed -i 's/freq= \[3050000, 2300000, 2200000, 2000000, 1800000, 1400000, 1200000\]/freq= [3350000, 2300000, 2200000, 2000000, 1800000, 1400000, 1200000]/' "$MOD_THERMAL"
+                chmod 0644 "$MOD_THERMAL"
+            fi
+            chcon u:object_r:vendor_configs_file:s0 "$MOD_THERMAL" 2>/dev/null || true
+            if ! grep -q "$SRC_THERMAL" /proc/1/mountinfo 2>/dev/null; then
+                nsenter -t 1 -m -- mount --bind "$MOD_THERMAL" "$SRC_THERMAL" 2>/dev/null || true
+                stop thermal_core 2>/dev/null || true
+                stop vendor.mtkpower-service.mediatek 2>/dev/null || true
+                sleep 0.3
+                start vendor.mtkpower-service.mediatek 2>/dev/null || true
+                sleep 0.6
+                start thermal_core 2>/dev/null || true
+                sleep 0.8
+            fi
         fi
-        if ! grep -q "$SRC_THERMAL" /proc/1/mountinfo 2>/dev/null; then
-            nsenter -t 1 -m -- mount --bind "$MOD_THERMAL" "$SRC_THERMAL" 2>/dev/null || true
+        write_val /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2200000
+        write_val /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 3200000
+        write_val /sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq 3350000
+    else
+        if grep -q "$SRC_THERMAL" /proc/1/mountinfo 2>/dev/null; then
+            nsenter -t 1 -m -- umount "$SRC_THERMAL" 2>/dev/null || true
             stop thermal_core 2>/dev/null || true
+            stop vendor.mtkpower-service.mediatek 2>/dev/null || true
             sleep 0.3
+            start vendor.mtkpower-service.mediatek 2>/dev/null || true
+            sleep 0.6
             start thermal_core 2>/dev/null || true
-            sleep 0.5
+            sleep 0.8
         fi
     fi
 
-    # 5. CPU 上限周波数の初期解放（常温時の不要な 2.3GHz キャップを戻す）
-    write_val /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2200000
-    write_val /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 3200000
-    write_val /sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq 3350000
+    # 5. app_opt_config-fuji.xml の個別制御（常温 CPU キャップ解除 / 通常アプリ 90Hz 制限解除、45℃ 高温保護は維持）
+    SRC_APPOPT=/product/etc/app_opt_config-fuji.xml
+    STOCK_APPOPT="$MODDIR/app_opt_stock.xml"
+    MOD_APPOPT="$MODDIR/app_opt_safe.xml"
+    TMP_APPOPT="$MODDIR/app_opt_safe.xml.tmp"
+    if [ -f "$SRC_APPOPT" ]; then
+        if [ "$app_opt_cpu_unlock" = "1" ] || [ "$app_opt_rr_unlock" = "1" ]; then
+            if [ ! -f "$STOCK_APPOPT" ]; then
+                if grep -q "$SRC_APPOPT" /proc/1/mountinfo 2>/dev/null; then
+                    nsenter -t 1 -m -- umount "$SRC_APPOPT" 2>/dev/null || true
+                fi
+                nsenter -t 1 -m -- cat "$SRC_APPOPT" > "$STOCK_APPOPT" 2>/dev/null || cp "$SRC_APPOPT" "$STOCK_APPOPT"
+                chmod 0644 "$STOCK_APPOPT"
+            fi
+            cp "$STOCK_APPOPT" "$TMP_APPOPT"
+            if [ "$app_opt_cpu_unlock" = "1" ]; then
+                sed -i 's/>0, 1800000, 4, 2400000, 7, 2400000</>0, 2200000, 4, 3200000, 7, 3350000</' "$TMP_APPOPT"
+                sed -i 's/>0, 1800000, 4, 2300000, 7, 2300000</>0, 2200000, 4, 3200000, 7, 3350000</' "$TMP_APPOPT"
+            fi
+            if [ "$app_opt_rr_unlock" = "1" ]; then
+                sed -i 's|<limit rr="90"/>|<limit rr="120"/>|' "$TMP_APPOPT"
+            fi
+            need_remount=0
+            if [ ! -f "$MOD_APPOPT" ] || ! cmp -s "$TMP_APPOPT" "$MOD_APPOPT"; then
+                mv "$TMP_APPOPT" "$MOD_APPOPT"
+                chmod 0644 "$MOD_APPOPT"
+                chcon u:object_r:system_file:s0 "$MOD_APPOPT" 2>/dev/null || true
+                need_remount=1
+            else
+                rm -f "$TMP_APPOPT"
+            fi
+            chcon u:object_r:system_file:s0 "$MOD_APPOPT" 2>/dev/null || true
+            if [ "$need_remount" = "1" ] && grep -q "$SRC_APPOPT" /proc/1/mountinfo 2>/dev/null; then
+                nsenter -t 1 -m -- umount "$SRC_APPOPT" 2>/dev/null || true
+            fi
+            if ! grep -q "$SRC_APPOPT" /proc/1/mountinfo 2>/dev/null; then
+                nsenter -t 1 -m -- mount --bind "$MOD_APPOPT" "$SRC_APPOPT" 2>/dev/null || true
+            fi
+        else
+            if grep -q "$SRC_APPOPT" /proc/1/mountinfo 2>/dev/null; then
+                nsenter -t 1 -m -- umount "$SRC_APPOPT" 2>/dev/null || true
+            fi
+        fi
+    fi
 
-    # 6. 60Hz 動画再生向け SurfaceFlinger プロパティ（ソフトリブート後に SurfaceFlinger へ反映）
-    set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.60 15600000
-    set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.60 15600000
-    set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.60 15600000
-    set_prop_safe vendor.debug.sf.cpupolicy.min_60_mml 180
-    set_prop_safe vendor.debug.sf.cpupolicy.min_60 160
-    set_prop_safe debug.sf.latch_unsignaled 1
+    # 6. 60Hz 向け SurfaceFlinger プロパティ（ソフトリブート後に SurfaceFlinger へ反映）
+    if [ "$sf_60hz_timing" = "1" ]; then
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.60 15600000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.60 15600000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.60 15600000
+        set_prop_safe vendor.debug.sf.cpupolicy.min_60_mml 180
+        set_prop_safe vendor.debug.sf.cpupolicy.min_60 160
+        set_prop_safe debug.sf.latch_unsignaled 1
+    else
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.60 23600000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.60 23600000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.60 23600000
+        set_prop_safe vendor.debug.sf.cpupolicy.min_60_mml 88
+        set_prop_safe vendor.debug.sf.cpupolicy.min_60 88
+        set_prop_safe debug.sf.latch_unsignaled 0
+    fi
 
-    # 7. 60Hz 設定時の group 8 誤切替ガードを同期
+    # 7. 90Hz 向け SurfaceFlinger プロパティ（ソフトリブート後に SurfaceFlinger へ反映）
+    if [ "$sf_90hz_timing" = "1" ]; then
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.90 13100000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.90 13100000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.90 13100000
+    else
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.90 19200000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.90 19200000
+        set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.90 19200000
+    fi
+
+    # 8. 60Hz 設定時の group 8 誤切替ガードを同期
     sync_60hz_guard
+
+    # 9. ウォッチドッグの起動・停止を反映
+    manage_watchdog
 
     watch_pid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
     watch_state="stopped"
@@ -111,11 +290,17 @@ sync_60hz_guard() {
         watch_state="running (pid=$watch_pid)"
     fi
     guard_state="standby"
+    [ "$sf_60hz_guard" = "0" ] && guard_state="disabled"
     [ -f "$MANAGED_MIN_FLAG" ] && guard_state="active (60Hz locked)"
+    appopt_mount="off"
+    grep -q "$SRC_APPOPT" /proc/1/mountinfo 2>/dev/null && appopt_mount="mounted"
+    thermal_mount="off"
+    grep -q "$SRC_THERMAL" /proc/1/mountinfo 2>/dev/null && thermal_mount="mounted"
 
     echo "watchdog=$watch_state"
+    echo "mounts: thermal=$thermal_mount app_opt=$appopt_mount (cpu=$app_opt_cpu_unlock rr=$app_opt_rr_unlock)"
     echo "60hz_guard=$guard_state (peak=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null) min=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null))"
-    echo "sf_60_prop: late=$(getprop vendor.debug.sf.dynamic_duration.sf.late.60) min_60_mml=$(getprop vendor.debug.sf.cpupolicy.min_60_mml) latch=$(getprop debug.sf.latch_unsignaled)"
+    echo "sf_prop: 60=$(getprop vendor.debug.sf.dynamic_duration.sf.late.60) 90=$(getprop vendor.debug.sf.dynamic_duration.sf.late.90) mml=$(getprop vendor.debug.sf.cpupolicy.min_60_mml) latch=$(getprop debug.sf.latch_unsignaled)"
     echo "rt_uclamp=$(cat /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null)"
     echo "top-app: min=$(cat /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null)"
     echo "foreground: min=$(cat /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null)"

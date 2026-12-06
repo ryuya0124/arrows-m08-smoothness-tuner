@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # KernelSU / Magisk インストール時の確認と権限設定スクリプト
 
-ui_print "- arrows M08 Smoothness Tuner (v1.0.3)"
+ui_print "- arrows M08 Smoothness Tuner (v2.0.0)"
 
 PLATFORM=$(getprop ro.board.platform)
 MODEL=$(getprop ro.product.model)
@@ -19,5 +19,5 @@ set_perm "$MODPATH/service.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 
-ui_print "- インストール完了（ソフトリブート維持、フルリブートで復帰）"
-ui_print "- 60Hz 動画対策の SurfaceFlinger 設定はソフトリブート後に反映されます"
+ui_print "- インストール完了（専用設定アプリから機能別に個別 ON/OFF 可能）"
+ui_print "- app_opt / SurfaceFlinger 設定はソフトリブート後に反映されます"

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">M08 Smoothness Tuner</string>
+    <string name="brand">arrows Alpha (M08)</string>
+    <string name="headline">Smoothness Tuner</string>
+    <string name="intro">既存および追加の軽量化・60Hz/90Hz 最適化・ART 最適化・常駐アプリ管理を項目ごとに個別 ON/OFF できます。</string>
+
+    <string name="status_label">現在の状態</string>
+    <string name="status_loading_title">端末状態を確認中…</string>
+    <string name="status_loading_msg">KernelSU root とモジュール状態を読み込んでいます。</string>
+    <string name="status_ready_title">チューニング利用可能</string>
+    <string name="status_ready_msg">変更は即時反映されます（一部項目はソフトリブート後に有効）。</string>
+    <string name="status_no_root_title">root 権限を取得できません</string>
+    <string name="status_no_root_msg">KernelSU Manager で本アプリにスーパーユーザー権限を許可し、「更新」を押してください。</string>
+    <string name="status_no_module_title">モジュールが未導入です</string>
+    <string name="status_no_module_msg">m08_smooth_tune モジュールを KernelSU へ導入するとチューニング項目を切り替えられます（ART / 常駐管理は単独利用可）。</string>
+    <string name="status_module_disabled_title">モジュールが無効化されています</string>
+    <string name="status_module_disabled_msg">KernelSU Manager で m08_smooth_tune を有効化してから再適用してください。</string>
+    <string name="status_busy_applying">設定を適用中…</string>
+    <string name="status_busy_bloat">常駐アプリの状態を変更中…</string>
+    <string name="status_busy_art">ART 事前最適化を実行中…</string>
+
+    <string name="btn_refresh">更新</string>
+    <string name="btn_reapply">今すぐ再適用</string>
+    <string name="btn_soft_reboot">ソフトリブート</string>
+    <string name="btn_soft_reboot_short">再起動</string>
+
+    <string name="soft_reboot_notice_title">ソフトリブートで反映される項目を変更しました</string>
+    <string name="soft_reboot_notice_msg">app_opt や SurfaceFlinger タイミングの変更はソフトリブート後に有効になります（root と設定は維持されます）。</string>
+
+    <string name="label_module">モジュール</string>
+    <string name="label_watchdog">ソフトリブート監視</string>
+    <string name="label_back_temp">背面温度</string>
+    <string name="label_cpu_max">CPU 上限 (L/M/B)</string>
+    <string name="label_60hz_guard">60Hz ガード</string>
+    <string name="label_mounts">バインドマウント</string>
+    <string name="value_unknown">—</string>
+    <string name="value_not_installed">未導入</string>
+    <string name="value_disabled">無効</string>
+    <string name="version_format">v%1$s</string>
+    <string name="module_disabled_format">%1$s (%2$s)</string>
+
+    <string name="section_core_title">基本パフォーマンス最適化（既存機能）</string>
+    <string name="section_core_desc">v1 系からの基本最適化を項目ごとに個別に ON/OFF できます。OFF にすると即座に標準値へ戻ります。</string>
+
+    <string name="feat_uclamp_title">uclamp 最適化</string>
+    <string name="feat_uclamp_desc">RT / top-app / foreground の描画スレッド優先度を適正化し、画面操作の引っかかりを軽減します。</string>
+
+    <string name="feat_core_ctl_title">Big / Medium コア移行性改善</string>
+    <string name="feat_core_ctl_desc" formatted="false">Big コア（cpu7）の隔離を解除し、負荷上昇時のコア移行しきい値を 70% へ下げて応答性を高めます。</string>
+
+    <string name="feat_vm_title">メモリ・ZRAM スワップ適正化</string>
+    <string name="feat_vm_desc">RAM 12GB 向けに swappiness=40 / vfs=60 / watermark=30 へ調整し、不要なスワップとページフォルトを抑えます。</string>
+
+    <string name="feat_thermal_title">常温 CPU サーマルキャップ緩和</string>
+    <string name="feat_thermal_desc">10℃ / 36℃ の過剰な常温制限のみを緩和します。HW 保護・Tj 85℃・42℃以上の段階制御と充電保護は完全維持します。</string>
+
+    <string name="section_extra_title">追加軽量化・60Hz / 90Hz 表示最適化</string>
+    <string name="section_extra_desc">app_opt 制限解除、60Hz 動画コマ落ち対策、90Hz 描画期限、ソフトリブート維持を個別に切り替えられます。</string>
+
+    <string name="feat_app_opt_cpu_title">常温アプリ CPU キャップ解除</string>
+    <string name="feat_app_opt_cpu_desc">app_opt_config-fuji.xml の常温 2.3/2.4GHz 制限を解除します（45℃以上の高温制限は維持）。※ソフトリブート後に反映</string>
+
+    <string name="feat_app_opt_rr_title">通常アプリ 90Hz 制限解除</string>
+    <string name="feat_app_opt_rr_desc">一般アプリの 90Hz 上限を 120Hz 化し、120Hz⇄90Hz の不要な切替カクつきを抑えます。※ソフトリブート後に反映</string>
+
+    <string name="feat_60hz_guard_title">60Hz 動画 1Hz 誤切替ガード</string>
+    <string name="feat_60hz_guard_desc">60Hz 設定時のみ min_refresh_rate=60.0 を自動同期し、YouTube 1080p60 等のコマ落ちを防ぎます。</string>
+
+    <string name="feat_sf_60hz_title">60Hz SurfaceFlinger 最適化</string>
+    <string name="feat_sf_60hz_desc">60Hz 描画期限を 23.6ms→15.6ms へ短縮し、動画経路の uclamp 下限と latch_unsignaled を最適化します。※ソフトリブート後に反映</string>
+
+    <string name="feat_sf_90hz_title">90Hz SurfaceFlinger 最適化</string>
+    <string name="feat_sf_90hz_desc">90Hz 描画期限を 19.2ms→13.1ms（MediaTek 標準値）へ戻し、描画遅延を軽減します。※ソフトリブート後に反映</string>
+
+    <string name="feat_soft_reboot_keep_title">ソフトリブート後の自動維持</string>
+    <string name="feat_soft_reboot_keep_desc">超軽量ウォッチドッグでソフトリブート後も設定を維持します（フルリブート時は必ず解除されます）。</string>
+
+    <string name="section_art_title">ART 事前最適化</string>
+    <string name="section_art_desc">未コンパイル（verify）のアプリをネイティブコードへ事前最適化し、アプリ起動とスクロールの引っかかりを減らします。</string>
+    <string name="art_stats_loading">ART コンパイル状態を集計中…</string>
+    <string name="art_stats_format">最適化済み (speed / speed-profile): %1$d 件 / 未最適化 (verify): %2$d 件</string>
+    <string name="art_stats_unavailable">root 接続後に集計されます</string>
+    <string name="btn_art_bg_dexopt">推奨 ART 最適化 (bg-dexopt)</string>
+    <string name="btn_art_speed_profile">全アプリ speed-profile 実行</string>
+    <string name="art_done_format">ART 最適化が完了しました（%1$d 秒 / 最適化済み: %2$d → %3$d 件、未最適化: %4$d → %5$d 件）</string>
+    <string name="art_failed_format">ART 最適化がエラーで終了しました: %1$s</string>
+
+    <string name="section_bloat_title">常駐ブロートウェア個別管理</string>
+    <string name="section_bloat_desc">ON にすると対象グループを無効化してメモリと CPU を節約します。OFF でいつでも元の有効状態へ戻せます（KamiFG は対象外・使用中ホームは自動保護）。</string>
+
+    <string name="bloat_fcnt_ai_title">FCNT AI 関連を無効化</string>
+    <string name="bloat_fcnt_ai_desc">com.fcnt.aicore / createwithai（常駐メモリ約 630MB 削減目安）</string>
+
+    <string name="bloat_moto_desktop_title">Moto PC 連携 / Smart Connect を無効化</string>
+    <string name="bloat_moto_desktop_desc">com.motorola.mobiledesktop / .core（常駐メモリ約 440MB 削減目安）</string>
+
+    <string name="bloat_simple_home_title">シンプルホームを無効化</string>
+    <string name="bloat_simple_home_desc">com.fujitsu.mobile_phone.fjhome_simple（常駐メモリ約 107MB 削減目安）</string>
+
+    <string name="bloat_moto_launcher_title">Moto Launcher を無効化</string>
+    <string name="bloat_moto_launcher_desc">com.motorola.launcher3（常駐メモリ約 116MB 削減目安）</string>
+
+    <string name="bloat_motocare_title">MotoCare テレメトリを無効化</string>
+    <string name="bloat_motocare_desc">com.motorola.motocare（常駐メモリ約 117MB 削減目安）</string>
+
+    <string name="bloat_locked_default_home">現在のデフォルトホームのため保護中（無効化不可）</string>
+    <string name="bloat_not_installed">この端末には未インストールです</string>
+
+    <string name="section_log_title">実行ログ</string>
+    <string name="log_empty">まだログがありません。</string>
+
+    <string name="dialog_soft_reboot_title">ソフトリブートを実行しますか？</string>
+    <string name="dialog_soft_reboot_msg">SurfaceFlinger と Android フレームワークのみ再起動します。約 10〜20 秒で復帰し、KernelSU root とチューニングは維持されます。</string>
+    <string name="dialog_art_full_title">全アプリの speed-profile 最適化を実行しますか？</string>
+    <string name="dialog_art_full_msg">全パッケージの事前最適化を行います。通常 1〜3 分かかり、処理中は端末が少し温かくなることがあります。</string>
+    <string name="dialog_cancel">キャンセル</string>
+    <string name="dialog_run">実行</string>
+
+    <string name="toast_applied">設定を反映しました</string>
+    <string name="toast_bloat_updated">常駐アプリの状態を更新しました</string>
+    <string name="toast_bloat_blocked_home">使用中のデフォルトホームは無効化できません</string>
+    <string name="toast_action_failed">操作に失敗しました: %1$s</string>
+    <string name="footer_safety_note">フルリブート時はモジュール効果が初期化され安全に復旧できます（システム領域は改変しません）</string>
+</resources>

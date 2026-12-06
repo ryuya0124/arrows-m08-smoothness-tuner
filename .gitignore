@@ -1,3 +1,9 @@
 dist/
+.gradle/
+build/
+app/build/
+local.properties
 .DS_Store
 __pycache__/
+*.jks
+*.keystore

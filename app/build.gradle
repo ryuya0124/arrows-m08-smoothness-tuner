@@ -1,0 +1,47 @@
+plugins { id 'com.android.application' }
+
+def signingPropsPath = System.getenv('M08_TUNER_SIGNING_PROPS')
+        ?: "${System.getProperty('user.home')}/.android/keystores/arrows-m08-smoothness-tuner-signing.properties"
+def signingPropsFile = file(signingPropsPath)
+def releaseSigningProps = new Properties()
+if (signingPropsFile.isFile()) {
+    signingPropsFile.withInputStream { releaseSigningProps.load(it) }
+}
+
+android {
+    namespace 'net.ryuya_dev.m08tuner'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'net.ryuya_dev.m08tuner'
+        minSdk 35
+        targetSdk 36
+        versionCode 200
+        versionName '2.0.0'
+    }
+    signingConfigs {
+        if (signingPropsFile.isFile()) {
+            release {
+                storeFile file(releaseSigningProps.getProperty('storeFile'))
+                storePassword releaseSigningProps.getProperty('storePassword')
+                keyAlias releaseSigningProps.getProperty('keyAlias')
+                keyPassword releaseSigningProps.getProperty('keyPassword')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (signingPropsFile.isFile()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+}
+
+dependencies {
+    implementation 'com.google.android.material:material:1.14.0'
+}

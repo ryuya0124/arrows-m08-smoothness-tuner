@@ -2,12 +2,12 @@
 
 [日本語](README.md)
 
-A **KernelSU module** for **FCNT arrows Alpha (M08 / MediaTek MT6897)** that reduces UI micro-stutters and frame drops without modifying system partitions or disabling high-temperature thermal protections.
+A **KernelSU module** and **Material 3 companion settings app (`net.ryuya_dev.m08tuner`)** for **FCNT arrows Alpha (M08 / MediaTek MT6897)** that reduces UI micro-stutters and 60Hz/90Hz frame drops without modifying system partitions or disabling high-temperature thermal protections.
 
 ## Target Device
 
 - **Device**: FCNT arrows Alpha (M08 / `fuji`)
-- **SoC**: MediaTek MT6897
+- **SoC**: MediaTek MT6897 (Dimensity 8350 class)
 - **Root**: KernelSU (including temporary root / `ksud late-load` via [arrows-root-m08](https://github.com/ryuya0124/arrows-root-m08))
 
 ## Measured Results (Same-Condition Benchmark on M08)
@@ -22,25 +22,54 @@ A **KernelSU module** for **FCNT arrows Alpha (M08 / MediaTek MT6897)** that red
 | Launcher (fjhome) p99 / Missed Vsync | 20 ms / 1 | **13 ms / 0** | **-35% / zero** |
 | Back temperature (`back_temp`) delta | +0.39 °C | **±0.00 °C** | No extra heat |
 
-## What It Tunes
+## Features (All Individually Toggleable ON/OFF)
 
-1. **RT thread & foreground `uclamp`**: Sets `sched_util_clamp_min_rt_default=384`, `top-app` (`latency_sensitive=1`, `min=15`), and `foreground` (`latency_sensitive=1`, `min=20`).
-2. **Core migration (`core_ctl`)**: Releases Big core isolation (`cpu7/core_ctl/min_cpus=1`) and adjusts `cpu4`/`cpu0` `up_thres=70`.
-3. **Memory / swap (12GB RAM)**: Lowers `vm.swappiness=40`, `vfs_cache_pressure=60`, `watermark_scale_factor=30` to avoid unnecessary ZRAM thrashing.
-4. **Safe room-temperature thermal threshold adjustment**: Bind-mounts a modified copy of `/vendor/etc/thermal/thermal.conf` that moves only the overly aggressive `10°C` / `36°C` CPU frequency caps to `42°C–45°C`. Hardware protection (`HW_protection=enabled`), `Tj 85°C` control, battery/charger/modem protections, and high-temperature throttling above `42°C` remain untouched.
-5. **60Hz 1080p60 video frame-drop mitigation**: Automatically pairs `min_refresh_rate=60.0` only while the user selects 60Hz to prevent erroneous `group 8` (1Hz idle) switching and HWC missed frames (auto-cleared when returning to 120Hz/auto), and restores SurfaceFlinger's 60Hz duration from 23.6ms to 15.6ms with `min_60_mml=180` and `debug.sf.latch_unsignaled=1` (effective after a soft reboot).
+Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existing and new feature (10 switches total) can be toggled independently via the companion app, cleanly reverting to stock when turned OFF.
+
+### 1. Core Performance Tuning (Existing)
+
+1. **`uclamp` optimization** (`uclamp_tune`): Sets `sched_util_clamp_min_rt_default=384`, `top-app` (`latency_sensitive=1`, `min=15`), and `foreground` (`latency_sensitive=1`, `min=20`).
+2. **Core migration** (`core_ctl_tune`): Releases Big core isolation (`cpu7/core_ctl/min_cpus=1`) and adjusts `cpu4`/`cpu0` `up_thres=70`.
+3. **Memory / ZRAM tuning** (`vm_tune`): Sets `vm.swappiness=40`, `vfs_cache_pressure=60`, `watermark_scale_factor=30` for 12GB RAM.
+4. **Room-temperature thermal cap relaxation** (`thermal_cap_relax`): Bind-mounts a modified `/vendor/etc/thermal/thermal.conf` unlocking room-temperature `10°C`/`36°C` CPU caps to `2.20 / 3.20 / 3.35GHz` while keeping hardware protection (`HW_protection=enabled`), `Tj 85°C`, battery/charger/modem protections, and `>=42°C` throttling completely intact.
+
+### 2. Extra Lightness, 60Hz / 90Hz Display & Persistence
+
+5. **Unlock room-temp app CPU caps** (`app_opt_cpu_unlock`, soft reboot): Unlocks `global_limit1/2` (2.3/2.4GHz) in `/product/etc/app_opt_config-fuji.xml` via bind mount (keeps `45°C` thermal protection).
+6. **Unlock 90Hz base app cap** (`app_opt_rr_unlock`, soft reboot): Raises `<limit rr="90"/>` to `120Hz` to eliminate unnecessary 120Hz⇄90Hz switches.
+7. **60Hz video 1Hz-drop guard** (`sf_60hz_guard`): Syncs `min_refresh_rate=60.0` only while 60Hz mode is selected (auto-cleared when returning to 120Hz/auto).
+8. **60Hz SurfaceFlinger tuning** (`sf_60hz_timing`, soft reboot): Restores 60Hz SF duration (23.6ms → 15.6ms), sets `min_60_mml=180`, `min_60=160`, and `debug.sf.latch_unsignaled=1`.
+9. **90Hz SurfaceFlinger tuning** (`sf_90hz_timing`, soft reboot): Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default).
+10. **Soft-reboot persistence** (`soft_reboot_keep`): Ultra-lightweight watchdog (`watch.sh`) keeps tuning active across soft reboots; full reboot always clears all module effects.
+
+### 3. ART Pre-optimization (Companion App)
+
+- Displays live counts of optimized (`speed / speed-profile`) vs unoptimized (`verify`) packages.
+- One-tap execution for Android's official parallel **`bg-dexopt-job`** or full **`speed-profile`** compilation.
+
+### 4. Resident Bloatware Manager (Companion App)
+
+Independently disable or re-enable 5 optional resident app groups (KamiFG is excluded; the active default home launcher is automatically protected):
+
+- FCNT AI (`com.fcnt.aicore`, `com.fcnt.createwithai`)
+- Moto PC Link / Smart Connect (`com.motorola.mobiledesktop`, `com.motorola.mobiledesktop.core`)
+- Simple Home (`com.fujitsu.mobile_phone.fjhome_simple`)
+- Moto Launcher (`com.motorola.launcher3`)
+- MotoCare (`com.motorola.motocare`)
 
 ## Installation
 
-1. Download `arrows-m08-smoothness-tuner-vX.Y.Z.zip` from [Releases](https://github.com/ryuya0124/arrows-m08-smoothness-tuner/releases).
-2. Flash it in KernelSU Manager under the **Modules** tab.
-3. Reboot (or run `ksud late-load` on temporary root). You can also tap **Action** in KernelSU Manager to apply immediately and inspect the status log.
-   - **Persists across soft reboots** (`zygote` / `system_server` restarts) via a zero-fork lightweight watchdog (`watch.sh`). The tuning only clears on a **full reboot** (or when disabled/uninstalled).
-4. Disable or uninstall the module in KernelSU Manager and perform a full reboot to revert completely.
+1. Download from [Releases](https://github.com/ryuya0124/arrows-m08-smoothness-tuner/releases):
+   - **Module ZIP**: `arrows-m08-smoothness-tuner-vX.Y.Z.zip`
+   - **Companion APK**: `arrows-m08-smoothness-tuner-vX.Y.Z-release.apk`
+2. Flash the module ZIP in KernelSU Manager under **Modules**.
+3. Install the companion APK and grant superuser access to **M08 Smoothness Tuner** (`net.ryuya_dev.m08tuner`) in KernelSU Manager.
+4. Toggle individual optimizations, run ART pre-optimization, inspect live status/logs, or trigger a soft reboot right from the app.
 
 ## Build
 
 ```bash
+./gradlew assembleRelease lintRelease
 python3 scripts/build-zip.py
 ```
 

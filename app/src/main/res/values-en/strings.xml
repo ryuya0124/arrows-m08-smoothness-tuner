@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">M08 Smoothness Tuner</string>
+    <string name="brand">arrows Alpha (M08)</string>
+    <string name="headline">Smoothness Tuner</string>
+    <string name="intro">Individually toggle existing and extra smoothness optimizations, 60Hz/90Hz display tuning, ART pre-optimization, and resident bloatware.</string>
+
+    <string name="status_label">Current status</string>
+    <string name="status_loading_title">Checking device status…</string>
+    <string name="status_loading_msg">Reading KernelSU root access and module state.</string>
+    <string name="status_ready_title">Tuner ready</string>
+    <string name="status_ready_msg">Changes apply immediately (some display/app_opt items require a soft reboot).</string>
+    <string name="status_no_root_title">Root access unavailable</string>
+    <string name="status_no_root_msg">Grant superuser access in KernelSU Manager, then tap Refresh.</string>
+    <string name="status_no_module_title">Module not installed</string>
+    <string name="status_no_module_msg">Install m08_smooth_tune in KernelSU to toggle module features (ART &amp; bloatware tools still work standalone).</string>
+    <string name="status_module_disabled_title">Module is disabled</string>
+    <string name="status_module_disabled_msg">Enable m08_smooth_tune in KernelSU Manager and tap Reapply.</string>
+    <string name="status_busy_applying">Applying settings…</string>
+    <string name="status_busy_bloat">Updating resident app state…</string>
+    <string name="status_busy_art">Running ART pre-optimization…</string>
+
+    <string name="btn_refresh">Refresh</string>
+    <string name="btn_reapply">Reapply now</string>
+    <string name="btn_soft_reboot">Soft reboot</string>
+    <string name="btn_soft_reboot_short">Reboot</string>
+
+    <string name="soft_reboot_notice_title">Soft reboot needed to apply changes</string>
+    <string name="soft_reboot_notice_msg">Changes to app_opt or SurfaceFlinger timing take effect after a soft reboot (root and tuning stay active).</string>
+
+    <string name="label_module">Module</string>
+    <string name="label_watchdog">Soft-reboot watchdog</string>
+    <string name="label_back_temp">Back temperature</string>
+    <string name="label_cpu_max">CPU max (L/M/B)</string>
+    <string name="label_60hz_guard">60Hz guard</string>
+    <string name="label_mounts">Bind mounts</string>
+    <string name="value_unknown">—</string>
+    <string name="value_not_installed">Not installed</string>
+    <string name="value_disabled">Disabled</string>
+    <string name="version_format">v%1$s</string>
+    <string name="module_disabled_format">%1$s (%2$s)</string>
+
+    <string name="section_core_title">Core Performance Tuning (Existing)</string>
+    <string name="section_core_desc">Toggle each v1 core optimization independently. Turning any switch OFF immediately restores stock values.</string>
+
+    <string name="feat_uclamp_title">uclamp optimization</string>
+    <string name="feat_uclamp_desc">Boosts RT / top-app / foreground UI thread scheduling to cut micro-stutter.</string>
+
+    <string name="feat_core_ctl_title">Big / Medium core responsiveness</string>
+    <string name="feat_core_ctl_desc" formatted="false">Keeps Big core (cpu7) unisolated and lowers up_thres to 70% for faster migration.</string>
+
+    <string name="feat_vm_title">Memory &amp; ZRAM tuning</string>
+    <string name="feat_vm_desc">Sets swappiness=40, vfs_cache_pressure=60, watermark_scale_factor=30 for 12GB RAM.</string>
+
+    <string name="feat_thermal_title">Room-temp CPU cap relaxation</string>
+    <string name="feat_thermal_desc">Relaxes only aggressive 10°C / 36°C caps. Hardware protection, Tj 85°C, >=42°C steps, and charging thermals remain intact.</string>
+
+    <string name="section_extra_title">Extra Lightness &amp; 60Hz / 90Hz Display</string>
+    <string name="section_extra_desc">Independently toggle app_opt cap unlocks, 60Hz video drop protection, 90Hz SF timing, and soft-reboot persistence.</string>
+
+    <string name="feat_app_opt_cpu_title">Unlock room-temp app CPU caps</string>
+    <string name="feat_app_opt_cpu_desc">Unlocks 2.3/2.4GHz room-temp limits in app_opt_config-fuji.xml (keeps 45°C thermal protection). Requires soft reboot.</string>
+
+    <string name="feat_app_opt_rr_title">Unlock 90Hz base app cap</string>
+    <string name="feat_app_opt_rr_desc">Raises base app refresh-rate limit from 90Hz to 120Hz to avoid 120Hz/90Hz switch jank. Requires soft reboot.</string>
+
+    <string name="feat_60hz_guard_title">60Hz video 1Hz-drop guard</string>
+    <string name="feat_60hz_guard_desc">Syncs min_refresh_rate=60.0 only while in 60Hz mode to prevent 1080p60 video frame drops.</string>
+
+    <string name="feat_sf_60hz_title">60Hz SurfaceFlinger tuning</string>
+    <string name="feat_sf_60hz_desc">Restores 60Hz SF duration (23.6ms → 15.6ms), raises MML uclamp floor, and enables latch_unsignaled. Requires soft reboot.</string>
+
+    <string name="feat_sf_90hz_title">90Hz SurfaceFlinger tuning</string>
+    <string name="feat_sf_90hz_desc">Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default) to reduce frame latency. Requires soft reboot.</string>
+
+    <string name="feat_soft_reboot_keep_title">Persist across soft reboot</string>
+    <string name="feat_soft_reboot_keep_desc">Runs lightweight watchdog to keep tuning after soft reboots (always clears on full reboot).</string>
+
+    <string name="section_art_title">ART Pre-optimization</string>
+    <string name="section_art_desc">Pre-compiles unoptimized (verify) apps to native code for faster launches and smoother scrolling.</string>
+    <string name="art_stats_loading">Counting ART compilation status…</string>
+    <string name="art_stats_format">Optimized (speed / speed-profile): %1$d / Unoptimized (verify): %2$d</string>
+    <string name="art_stats_unavailable">Available after root connection</string>
+    <string name="btn_art_bg_dexopt">Recommended ART Optimize (bg-dexopt)</string>
+    <string name="btn_art_speed_profile">Compile All (speed-profile)</string>
+    <string name="art_done_format">ART optimization finished (%1$ds / Optimized: %2$d → %3$d, Verify: %4$d → %5$d)</string>
+    <string name="art_failed_format">ART optimization failed: %1$s</string>
+
+    <string name="section_bloat_title">Resident Bloatware Manager</string>
+    <string name="section_bloat_desc">Turn ON to disable a group and save RAM/CPU. Turn OFF anytime to re-enable (KamiFG excluded; active default launcher is protected).</string>
+
+    <string name="bloat_fcnt_ai_title">Disable FCNT AI services</string>
+    <string name="bloat_fcnt_ai_desc">com.fcnt.aicore / createwithai (~630MB RAM saved)</string>
+
+    <string name="bloat_moto_desktop_title">Disable Moto PC Link / Smart Connect</string>
+    <string name="bloat_moto_desktop_desc">com.motorola.mobiledesktop / .core (~440MB RAM saved)</string>
+
+    <string name="bloat_simple_home_title">Disable Simple Home</string>
+    <string name="bloat_simple_home_desc">com.fujitsu.mobile_phone.fjhome_simple (~107MB RAM saved)</string>
+
+    <string name="bloat_moto_launcher_title">Disable Moto Launcher</string>
+    <string name="bloat_moto_launcher_desc">com.motorola.launcher3 (~116MB RAM saved)</string>
+
+    <string name="bloat_motocare_title">Disable MotoCare telemetry</string>
+    <string name="bloat_motocare_desc">com.motorola.motocare (~117MB RAM saved)</string>
+
+    <string name="bloat_locked_default_home">Protected: currently set as default home launcher</string>
+    <string name="bloat_not_installed">Not installed on this device</string>
+
+    <string name="section_log_title">Execution log</string>
+    <string name="log_empty">No logs yet.</string>
+
+    <string name="dialog_soft_reboot_title">Run soft reboot?</string>
+    <string name="dialog_soft_reboot_msg">Restarts SurfaceFlinger and Android framework only (~10–20s). KernelSU root and tuning remain active.</string>
+    <string name="dialog_art_full_title">Run full speed-profile compilation?</string>
+    <string name="dialog_art_full_msg">Pre-compiles all apps using profiles. This typically takes 1–3 minutes and may briefly warm the device.</string>
+    <string name="dialog_cancel">Cancel</string>
+    <string name="dialog_run">Run</string>
+
+    <string name="toast_applied">Settings applied</string>
+    <string name="toast_bloat_updated">Resident app state updated</string>
+    <string name="toast_bloat_blocked_home">Cannot disable the active default home launcher</string>
+    <string name="toast_action_failed">Action failed: %1$s</string>
+    <string name="footer_safety_note">Full reboot safely clears all module effects (no system partition writes)</string>
+</resources>

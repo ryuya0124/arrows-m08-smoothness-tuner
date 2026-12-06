@@ -8,9 +8,10 @@ if [ -f "$MODDIR/.watch.pid" ]; then
 fi
 rm -rf "$MODDIR/.watch.lock"
 if [ -f "$MODDIR/.managed_min_rr" ]; then
-    settings --user 0 delete system min_refresh_rate 2>/dev/null || true
+    settings --user 0 delete system min_refresh_rate </dev/null >/dev/null 2>&1 || true
     rm -f "$MODDIR/.managed_min_rr"
 fi
+nsenter -t 1 -m -- umount /product/etc/app_opt_config-fuji.xml 2>/dev/null || true
 nsenter -t 1 -m -- umount /vendor/etc/thermal/thermal.conf 2>/dev/null || true
 stop thermal_core 2>/dev/null || true
 sleep 0.3

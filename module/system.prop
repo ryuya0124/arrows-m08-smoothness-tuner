@@ -1,7 +1,10 @@
-# 60Hz モードの SurfaceFlinger 描画期限を 23.6ms から MediaTek 本来の 15.6ms へ適正化
+# 60Hz / 90Hz モードの SurfaceFlinger 描画期限を MediaTek 本来の値へ適正化
 vendor.debug.sf.dynamic_duration.sf.late.60=15600000
 vendor.debug.sf.dynamic_duration.sf.early.60=15600000
 vendor.debug.sf.dynamic_duration.sf.earlyGl.60=15600000
+vendor.debug.sf.dynamic_duration.sf.late.90=13100000
+vendor.debug.sf.dynamic_duration.sf.early.90=13100000
+vendor.debug.sf.dynamic_duration.sf.earlyGl.90=13100000
 
 # 60Hz / 動画再生（MML PQ 経路）時の SurfaceFlinger uclamp 下限を引き上げ
 vendor.debug.sf.cpupolicy.min_60_mml=180

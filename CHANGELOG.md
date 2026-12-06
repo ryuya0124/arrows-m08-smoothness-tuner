@@ -1,5 +1,21 @@
 # Changelog
 
+## v2.0.0 (2026-12-06)
+
+- **専用設定アプリ（Material 3 コンパニオン APK: `net.ryuya_dev.m08tuner`）を追加しました**
+  - 既存の v1 系チューニング（`uclamp`・`core_ctl`・`vm`・常温サーマルキャップ緩和・60Hz ガード・60Hz SF 最適化・ソフトリブート維持）を含む **全 10 項目を個別に ON/OFF** できます（OFF 時は即座に標準値へ復元）
+  - ライブ状態（モジュール版数・ウォッチドッグ・背面温度・CPU 最大周波数・60Hz ガード・バインドマウント）と実行ログを確認でき、再適用・確認付きソフトリブートも行えます
+- **追加軽量化（A-1 / A-2）を実装しました**（KamiFG は対象外）
+  - **`app_opt_config-fuji.xml` の常温 CPU キャップ解除**（`global_limit1/2` の 2.3/2.4GHz 制限を解除。45℃ 以上の高温保護は完全維持）
+  - **通常アプリ 90Hz 制限解除**（`base_app` の `<limit rr="90"/>` を 120Hz 化し、120Hz⇄90Hz 切替のカクつきを軽減）
+  - **90Hz SurfaceFlinger 最適化**（`vendor.debug.sf.dynamic_duration.sf.*.90` を 19.2ms から MediaTek 本来の 13.1ms へ復元）
+- **ART 事前最適化機能を追加しました**
+  - 設定アプリから現在のコンパイル状況（`speed / speed-profile` 件数と `verify` 件数）を確認し、公式並列最適化（`bg-dexopt-job`）または全アプリ `speed-profile` 最適化をワンタップ実行できます
+- **常駐ブロートウェア個別管理（B-4）を追加しました**
+  - FCNT AI・Moto PC 連携 / Smart Connect・シンプルホーム・Moto Launcher・MotoCare の 5 グループを個別に無効化／復元できます（使用中のデフォルトホームは誤無効化防止のため自動保護）
+- **サーマルキャップ解除の確実性を改善しました**
+  - `thermal_safe.conf` へ明示的に `u:object_r:vendor_configs_file:s0` を設定し、マウント切替時に `vendor.mtkpower-service.mediatek` と `thermal_core` を連携再起動することで、常温の CPU 上限（2.20 / 3.20 / 3.35GHz）が確実に反映・復元されるよう修正しました
+
 ## v1.0.3 (2026-12-06)
 
 - 60Hz 設定時の YouTube 1080p60 動画などで 60fps が出ない／フレーム落ちする問題への対策を追加しました

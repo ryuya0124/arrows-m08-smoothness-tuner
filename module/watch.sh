@@ -3,6 +3,7 @@
 # フルリブート時はカーネルごと初期化されるため効果は完全に外れる
 
 MODDIR=${0%/*}
+CONF_FILE="/data/adb/m08_smooth_tune/config.conf"
 PIDFILE="$MODDIR/.watch.pid"
 LOCKDIR="$MODDIR/.watch.lock"
 SETTINGS_STAMP="$MODDIR/.settings_stamp"
@@ -20,6 +21,22 @@ fi
 printf "%s\n" "$$" > "$PIDFILE"
 
 trap 'rm -f "$PIDFILE"; rm -rf "$LOCKDIR"; exit 0' INT TERM HUP
+
+load_flags() {
+    uclamp_tune=1
+    core_ctl_tune=1
+    vm_tune=1
+    sf_60hz_guard=1
+    soft_reboot_keep=1
+    [ -f "$CONF_FILE" ] || return 0
+    while IFS='=' read -r k v; do
+        case "$k" in
+            uclamp_tune|core_ctl_tune|vm_tune|sf_60hz_guard|soft_reboot_keep)
+                case "$v" in 0|1) eval "$k=$v" ;; esac
+                ;;
+        esac
+    done < "$CONF_FILE"
+}
 
 get_system_server_pid() {
     pidof system_server 2>/dev/null | cut -d' ' -f1
@@ -40,13 +57,19 @@ wait_android_ready() {
 }
 
 check_drift() {
-    # シェル組み込み read のみでチェックし、通常時の fork をゼロに保つ
-    read -r v < /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null && [ "$v" != "384" ] && return 0
-    read -r v < /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
-    read -r v < /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
-    read -r v < /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null && [ "$v" = "0.00" ] && return 0
-    read -r v < /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null && [ "$v" != "1" ] && return 0
-    read -r v < /proc/sys/vm/swappiness 2>/dev/null && [ "$v" != "40" ] && return 0
+    # 有効な項目だけをシェル組み込み read でチェックし、通常時の fork をゼロに保つ
+    if [ "$uclamp_tune" = "1" ]; then
+        read -r v < /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null && [ "$v" != "384" ] && return 0
+        read -r v < /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
+        read -r v < /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
+        read -r v < /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null && [ "$v" = "0.00" ] && return 0
+    fi
+    if [ "$core_ctl_tune" = "1" ]; then
+        read -r v < /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null && [ "$v" != "1" ] && return 0
+    fi
+    if [ "$vm_tune" = "1" ]; then
+        read -r v < /proc/sys/vm/swappiness 2>/dev/null && [ "$v" != "40" ] && return 0
+    fi
     return 1
 }
 
@@ -57,6 +80,13 @@ while true; do
 
     # モジュール無効化・削除時は自動終了
     if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ]; then
+        rm -f "$PIDFILE"
+        rm -rf "$LOCKDIR"
+        exit 0
+    fi
+
+    load_flags
+    if [ "$soft_reboot_keep" = "0" ]; then
         rm -f "$PIDFILE"
         rm -rf "$LOCKDIR"
         exit 0
@@ -76,7 +106,7 @@ while true; do
     fi
 
     # 画面設定（60Hz / 120Hz）の変更を fork ゼロの -nt 比較で検知
-    if [ -f "$SETTINGS_XML" ] && [ "$SETTINGS_XML" -nt "$SETTINGS_STAMP" ]; then
+    if [ "$sf_60hz_guard" = "1" ] && [ -f "$SETTINGS_XML" ] && [ "$SETTINGS_XML" -nt "$SETTINGS_STAMP" ]; then
         sh "$MODDIR/apply.sh" "display-setting-change"
         continue
     fi
