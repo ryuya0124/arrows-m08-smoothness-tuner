@@ -28,6 +28,7 @@ A **KernelSU module** for **FCNT arrows Alpha (M08 / MediaTek MT6897)** that red
 2. **Core migration (`core_ctl`)**: Releases Big core isolation (`cpu7/core_ctl/min_cpus=1`) and adjusts `cpu4`/`cpu0` `up_thres=70`.
 3. **Memory / swap (12GB RAM)**: Lowers `vm.swappiness=40`, `vfs_cache_pressure=60`, `watermark_scale_factor=30` to avoid unnecessary ZRAM thrashing.
 4. **Safe room-temperature thermal threshold adjustment**: Bind-mounts a modified copy of `/vendor/etc/thermal/thermal.conf` that moves only the overly aggressive `10°C` / `36°C` CPU frequency caps to `42°C–45°C`. Hardware protection (`HW_protection=enabled`), `Tj 85°C` control, battery/charger/modem protections, and high-temperature throttling above `42°C` remain untouched.
+5. **60Hz 1080p60 video frame-drop mitigation**: Automatically pairs `min_refresh_rate=60.0` only while the user selects 60Hz to prevent erroneous `group 8` (1Hz idle) switching and HWC missed frames (auto-cleared when returning to 120Hz/auto), and restores SurfaceFlinger's 60Hz duration from 23.6ms to 15.6ms with `min_60_mml=180` and `debug.sf.latch_unsignaled=1` (effective after a soft reboot).
 
 ## Installation
 

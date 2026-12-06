@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.3 (2026-12-06)
+
+- 60Hz 設定時の YouTube 1080p60 動画などで 60fps が出ない／フレーム落ちする問題への対策を追加しました
+  - **60Hz 自動ガード**：端末のリフレッシュレート設定が 60Hz のときだけ自動で `min_refresh_rate=60.0` を連動し、`group 8`（1Hz 特殊アイドル）への誤切替と HWC フレーム落ちを防止します（120Hz や自動に戻すと自動解除され、1Hz LTPO 省電力を維持します）
+  - **SurfaceFlinger 60Hz タイミング適正化**：`system.prop` と `resetprop` により、60Hz 描画期限（`vendor.debug.sf.dynamic_duration.sf.*.60`）を 23.6ms から MediaTek 本来の 15.6ms へ戻し、`min_60_mml=180`・`min_60=160`・`debug.sf.latch_unsignaled=1` を適用します（ソフトリブート後に SurfaceFlinger へ反映）
+- ソフトリブート時に `service.sh` が再実行された際、`watch.sh` が 2 プロセス起動しないようロック機構を強化しました
+
 ## v1.0.2 (2026-12-06)
 
 - 実機ソフトリブート検証に基づき、ソフトリブート検知後にフレームワーク初期化完了を待って 15 秒後に追い適用する処理を追加しました

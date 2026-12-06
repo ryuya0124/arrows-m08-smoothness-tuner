@@ -38,6 +38,9 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
    - 標準の `/vendor/etc/thermal/thermal.conf` にある 10℃（室温以下）および 36℃ からの過剰な CPU 上限キャップのみ、バインドマウントで `42℃〜45℃` 以降へ緩和
    - **ハードウェア保護（`HW_protection=enabled`）・Tj 85℃ 制御・バッテリー／充電／モデム保護・42℃ 以上の段階スロットリングは一切変更せず維持**します
    - `mtkpower-service` 等の HAL プロセス再起動は行わず、システムパーティションも書き換えません
+5. **60Hz 動画再生（YouTube 1080p60 等）のフレーム落ち対策**
+   - 端末設定が 60Hz のときだけ `min_refresh_rate=60.0` を自動連動させ、`group 8`（1Hz 特殊アイドル）への誤切替と HWC フレーム落ちを防止（120Hz / 自動へ戻すと自動解除）
+   - `system.prop` / `resetprop` で 60Hz の SurfaceFlinger 描画期限を 23.6ms → 15.6ms（本来の値）へ適正化し、`min_60_mml=180`・`debug.sf.latch_unsignaled=1` を適用（ソフトリブート後に SurfaceFlinger へ反映）
 
 ## インストールと使い方
 

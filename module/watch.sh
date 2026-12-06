@@ -1,22 +1,25 @@
 #!/system/bin/sh
-# ソフトリブート（system_server 再起動）および設定リセットを低負荷監視し、チューニングを維持する
+# ソフトリブート（system_server 再起動）・設定リセット・60Hz 切替を低負荷監視する
 # フルリブート時はカーネルごと初期化されるため効果は完全に外れる
 
 MODDIR=${0%/*}
 PIDFILE="$MODDIR/.watch.pid"
+LOCKDIR="$MODDIR/.watch.lock"
+SETTINGS_STAMP="$MODDIR/.settings_stamp"
+SETTINGS_XML="/data/system/users/0/settings_system.xml"
 
-# 二重起動防止
-if [ -f "$PIDFILE" ]; then
-    read -r old_pid < "$PIDFILE" 2>/dev/null || old_pid=""
-    if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && [ -r "/proc/$old_pid/cmdline" ]; then
-        case "$(tr '\0' ' ' < "/proc/$old_pid/cmdline" 2>/dev/null)" in
-            *watch.sh*) exit 0 ;;
-        esac
+# 既存の watch.sh が生きている場合は重複起動せず終了する
+if ! mkdir "$LOCKDIR" 2>/dev/null; then
+    old_pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && [ -d "/proc/$old_pid" ]; then
+        exit 0
     fi
+    rm -rf "$LOCKDIR" 2>/dev/null || true
+    mkdir "$LOCKDIR" 2>/dev/null || exit 0
 fi
 printf "%s\n" "$$" > "$PIDFILE"
 
-trap 'rm -f "$PIDFILE"; exit 0' INT TERM HUP
+trap 'rm -f "$PIDFILE"; rm -rf "$LOCKDIR"; exit 0' INT TERM HUP
 
 get_system_server_pid() {
     pidof system_server 2>/dev/null | cut -d' ' -f1
@@ -55,6 +58,7 @@ while true; do
     # モジュール無効化・削除時は自動終了
     if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ]; then
         rm -f "$PIDFILE"
+        rm -rf "$LOCKDIR"
         exit 0
     fi
 
@@ -66,8 +70,14 @@ while true; do
         sh "$MODDIR/apply.sh" "soft-reboot"
         # ソフトリブート後のフレームワーク初期化による上書きを吸収するため 15 秒後にも追い適用
         sleep 15
-        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ] && { rm -f "$PIDFILE"; exit 0; }
+        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ] && { rm -f "$PIDFILE"; rm -rf "$LOCKDIR"; exit 0; }
         sh "$MODDIR/apply.sh" "soft-reboot-settle"
+        continue
+    fi
+
+    # 画面設定（60Hz / 120Hz）の変更を fork ゼロの -nt 比較で検知
+    if [ -f "$SETTINGS_XML" ] && [ "$SETTINGS_XML" -nt "$SETTINGS_STAMP" ]; then
+        sh "$MODDIR/apply.sh" "display-setting-change"
         continue
     fi
 
