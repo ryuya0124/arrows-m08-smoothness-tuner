@@ -1,5 +1,13 @@
 # Changelog
 
+## v2.0.2 (2026-12-06)
+
+- **専用設定アプリ（`net.ryuya_dev.m08tuner`）へ R8 最適化・リソース縮小・ロケール最適化を適用し大幅に軽量化しました**
+  - `minifyEnabled true` / `shrinkResources true` / `proguard-android-optimize.txt` + `localeFilters = ['ja', 'en']` を有効化
+  - **APK サイズ**：`11.7 MB` → **`1.4 MB`（約 -88%）**
+  - **DEX サイズ**：2 ファイル合計 `9.95 MB` → 単一 `classes.dex` **`0.68 MB`（約 -93%、MultiDex 解消）**
+  - **`resources.arsc`**：`1.29 MB` → **`0.46 MB`（-64%）**
+
 ## v2.0.1 (2026-12-06)
 
 - **ART 事前最適化のリアルタイム進捗表示とキャンセル機能を追加しました**（`net.ryuya_dev.m08tuner`）

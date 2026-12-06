@@ -15,8 +15,11 @@ android {
         applicationId 'net.ryuya_dev.m08tuner'
         minSdk 35
         targetSdk 36
-        versionCode 201
-        versionName '2.0.1'
+        versionCode 202
+        versionName '2.0.2'
+    }
+    androidResources {
+        localeFilters += ['ja', 'en']
     }
     signingConfigs {
         if (signingPropsFile.isFile()) {
@@ -30,7 +33,9 @@ android {
     }
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (signingPropsFile.isFile()) {
                 signingConfig signingConfigs.release
             }
