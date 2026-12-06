@@ -1,7 +1,7 @@
 #!/system/bin/sh
 # KernelSU / Magisk インストール時の確認と権限設定スクリプト
 
-ui_print "- arrows M08 Smoothness Tuner (v1.0.1)"
+ui_print "- arrows M08 Smoothness Tuner (v1.0.2)"
 
 PLATFORM=$(getprop ro.board.platform)
 MODEL=$(getprop ro.product.model)

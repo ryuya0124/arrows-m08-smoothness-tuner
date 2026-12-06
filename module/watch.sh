@@ -41,6 +41,7 @@ check_drift() {
     read -r v < /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null && [ "$v" != "384" ] && return 0
     read -r v < /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
     read -r v < /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
+    read -r v < /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null && [ "$v" = "0.00" ] && return 0
     read -r v < /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null && [ "$v" != "1" ] && return 0
     read -r v < /proc/sys/vm/swappiness 2>/dev/null && [ "$v" != "40" ] && return 0
     return 1
@@ -63,6 +64,10 @@ while true; do
         sleep 2
         ss_pid=$(get_system_server_pid)
         sh "$MODDIR/apply.sh" "soft-reboot"
+        # ソフトリブート後のフレームワーク初期化による上書きを吸収するため 15 秒後にも追い適用
+        sleep 15
+        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ] && { rm -f "$PIDFILE"; exit 0; }
+        sh "$MODDIR/apply.sh" "soft-reboot-settle"
         continue
     fi
 
