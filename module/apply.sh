@@ -3,6 +3,7 @@
 
 MODDIR=${0%/*}
 LOG="$MODDIR/last_apply.log"
+REASON=${1:-manual}
 
 write_val() {
     [ -f "$1" ] || return 0
@@ -10,7 +11,7 @@ write_val() {
 }
 
 {
-    echo "[$(date '+%Y-%m-%d %H:%M:%S')] m08_smooth_tune apply start"
+    echo "[$(date '+%Y-%m-%d %H:%M:%S')] m08_smooth_tune apply start (reason=$REASON)"
 
     # 1. RT スレッドとフォアグラウンド／トップアプリの uclamp 最適化
     write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 384
@@ -54,6 +55,13 @@ write_val() {
     write_val /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 3200000
     write_val /sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq 3350000
 
+    watch_pid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
+    watch_state="stopped"
+    if [ -n "$watch_pid" ] && [ -d "/proc/$watch_pid" ]; then
+        watch_state="running (pid=$watch_pid)"
+    fi
+
+    echo "watchdog=$watch_state"
     echo "rt_uclamp=$(cat /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null)"
     echo "top-app: min=$(cat /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null)"
     echo "foreground: min=$(cat /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null)"

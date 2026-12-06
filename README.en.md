@@ -34,7 +34,8 @@ A **KernelSU module** for **FCNT arrows Alpha (M08 / MediaTek MT6897)** that red
 1. Download `arrows-m08-smoothness-tuner-vX.Y.Z.zip` from [Releases](https://github.com/ryuya0124/arrows-m08-smoothness-tuner/releases).
 2. Flash it in KernelSU Manager under the **Modules** tab.
 3. Reboot (or run `ksud late-load` on temporary root). You can also tap **Action** in KernelSU Manager to apply immediately and inspect the status log.
-4. Disable or uninstall the module in KernelSU Manager and reboot to revert completely.
+   - **Persists across soft reboots** (`zygote` / `system_server` restarts) via a zero-fork lightweight watchdog (`watch.sh`). The tuning only clears on a **full reboot** (or when disabled/uninstalled).
+4. Disable or uninstall the module in KernelSU Manager and perform a full reboot to revert completely.
 
 ## Build
 
