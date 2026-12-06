@@ -1,15 +1,26 @@
 package net.ryuya_dev.m08tuner;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.concurrent.TimeUnit;
 
 /**
  * KernelSU 経由で root シェルコマンドを安全に実行するユーティリティ。
  */
 public final class RootShell {
+
+    /**
+     * 標準出力を行単位で受け取るコールバック。
+     */
+    public interface LineListener {
+        void onLine(String line);
+    }
 
     /**
      * コマンド実行結果。
@@ -82,5 +93,70 @@ public final class RootShell {
             String message = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             return new Result(-1, message, false);
         }
+    }
+
+    /**
+     * 出力を行単位でリアルタイム通知しながら root コマンドを実行する。
+     */
+    public static Result runStreaming(String command, long timeoutMs, LineListener listener) {
+        Process process = null;
+        try {
+            ProcessBuilder builder = new ProcessBuilder("su", "-c", command);
+            builder.redirectErrorStream(true);
+            process = builder.start();
+
+            final Deque<String> tailLines = new ArrayDeque<>(32);
+            final InputStream input = process.getInputStream();
+            Thread readerThread = new Thread(() -> {
+                try (BufferedReader reader = new BufferedReader(
+                        new InputStreamReader(input, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = reader.readLine()) != null) {
+                        synchronized (tailLines) {
+                            if (tailLines.size() >= 30) {
+                                tailLines.removeFirst();
+                            }
+                            tailLines.addLast(line);
+                        }
+                        if (listener != null) {
+                            listener.onLine(line);
+                        }
+                    }
+                } catch (IOException ignored) {
+                    // プロセス終了時のストリームクローズは無視する
+                }
+            }, "m08-su-stream");
+            readerThread.start();
+
+            boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
+            if (!finished) {
+                process.destroyForcibly();
+                readerThread.join(1000L);
+                return new Result(-1, joinTail(tailLines), true);
+            }
+
+            readerThread.join(2000L);
+            int exitCode = process.exitValue();
+            return new Result(exitCode, joinTail(tailLines), false);
+        } catch (Exception e) {
+            if (process != null) {
+                process.destroyForcibly();
+            }
+            String message = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            return new Result(-1, message, false);
+        }
+    }
+
+    private static String joinTail(Deque<String> lines) {
+        StringBuilder sb = new StringBuilder();
+        synchronized (lines) {
+            for (String line : lines) {
+                if (sb.length() > 0) {
+                    sb.append('\n');
+                }
+                sb.append(line);
+            }
+        }
+        return sb.toString();
     }
 }

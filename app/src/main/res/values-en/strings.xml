@@ -83,7 +83,19 @@
     <string name="art_stats_unavailable">Available after root connection</string>
     <string name="btn_art_bg_dexopt">Recommended ART Optimize (bg-dexopt)</string>
     <string name="btn_art_speed_profile">Compile All (speed-profile)</string>
-    <string name="art_done_format">ART optimization finished (%1$ds / Optimized: %2$d → %3$d, Verify: %4$d → %5$d)</string>
+    <string name="btn_art_cancel">Cancel optimization</string>
+    <string name="art_phase_preparing">Preparing ART optimization…</string>
+    <string name="art_phase_bg_running">Running bg-dexopt optimization…</string>
+    <string name="art_phase_full_running">Compiling all apps (speed-profile)… %1$d%%</string>
+    <string name="art_phase_cleanup">Cleaning up obsolete artifacts…</string>
+    <string name="art_phase_recounting">Recounting ART status…</string>
+    <string name="art_progress_detail_total">Processed: %1$d / %2$d (Compiled: %3$d, Skipped: %4$d)</string>
+    <string name="art_progress_detail_count">Processed: %1$d (Compiled: %2$d, Skipped: %3$d)</string>
+    <string name="art_progress_pkg">Current: %1$s</string>
+    <string name="art_progress_elapsed">%1$d:%2$02d</string>
+    <string name="art_cancelling">Sending cancel request…</string>
+    <string name="art_cancelled_format">ART optimization cancelled (%1$ds, processed %2$d)</string>
+    <string name="art_done_format">ART optimization finished (%1$ds / Compiled: %2$d, Skipped: %3$d / Optimized total: %4$d → %5$d)</string>
     <string name="art_failed_format">ART optimization failed: %1$s</string>
 
     <string name="section_bloat_title">Resident Bloatware Manager</string>

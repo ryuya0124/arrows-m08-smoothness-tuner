@@ -3,10 +3,15 @@ package net.ryuya_dev.m08tuner;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * M08 チューニングモジュール設定・ART 最適化・常駐アプリ管理を扱うリポジトリ。
@@ -33,6 +38,11 @@ public final class TunerRepository {
     private static final String MOD_DIR = "/data/adb/modules/m08_smooth_tune";
     private static final String CONF_DIR = "/data/adb/m08_smooth_tune";
     private static final String CONF_FILE = CONF_DIR + "/config.conf";
+
+    private static final Pattern PATTERN_ART_CANCEL = Pattern.compile("pm art cancel ([A-Za-z0-9-]+)");
+    private static final Pattern PATTERN_COMPILE_PKG = Pattern.compile("^\\[([a-zA-Z0-9._-]+)]$");
+    private static final Pattern PATTERN_LOGCAT_PKG = Pattern.compile("\\[packageName\\s*=\\s*([^\\]]+)\\]");
+    private static final Pattern PATTERN_LOGCAT_STATUS = Pattern.compile("status=([A-Z_]+)");
 
     /**
      * 個別チューニング項目の定義。
@@ -101,18 +111,131 @@ public final class TunerRepository {
     }
 
     /**
+     * ART 最適化の進行フェーズ。
+     */
+    public enum ArtPhase {
+        PREPARING,
+        BG_RUNNING,
+        FULL_RUNNING,
+        CLEANUP,
+        RECOUNTING
+    }
+
+    /**
+     * ART 最適化のリアルタイム進捗スナップショット。
+     */
+    public static final class ArtProgress {
+        public final ArtPhase phase;
+        public final int processedCount;
+        public final int totalCount;
+        public final int performedCount;
+        public final int skippedCount;
+        public final String currentPackage;
+        public final long elapsedSeconds;
+
+        public ArtProgress(
+                ArtPhase phase,
+                int processedCount,
+                int totalCount,
+                int performedCount,
+                int skippedCount,
+                String currentPackage,
+                long elapsedSeconds
+        ) {
+            this.phase = phase;
+            this.processedCount = processedCount;
+            this.totalCount = totalCount;
+            this.performedCount = performedCount;
+            this.skippedCount = skippedCount;
+            this.currentPackage = currentPackage;
+            this.elapsedSeconds = elapsedSeconds;
+        }
+
+        public int getPercent() {
+            if (totalCount <= 0) {
+                return -1;
+            }
+            int pct = (int) Math.min(100L, (processedCount * 100L) / totalCount);
+            return Math.max(0, pct);
+        }
+    }
+
+    /**
+     * ART 最適化の進捗通知コールバック。
+     */
+    public interface ArtProgressListener {
+        void onProgress(ArtProgress progress);
+    }
+
+    /**
+     * 実行中の ART 最適化を安全にキャンセルするためのハンドル。
+     */
+    public static final class ArtCancelHandle {
+        private final boolean fullSpeedProfile;
+        private final AtomicBoolean cancelled = new AtomicBoolean(false);
+        private volatile String jobId = "";
+
+        public ArtCancelHandle(boolean fullSpeedProfile) {
+            this.fullSpeedProfile = fullSpeedProfile;
+        }
+
+        void setJobId(String jobId) {
+            if (jobId != null && jobId.matches("[A-Za-z0-9-]+")) {
+                this.jobId = jobId;
+            }
+        }
+
+        public boolean isCancelled() {
+            return cancelled.get();
+        }
+
+        /**
+         * Android ART Service へキャンセル要求を送信する。
+         */
+        public void requestCancel() {
+            cancelled.set(true);
+            if (!fullSpeedProfile) {
+                RootShell.run("cmd package bg-dexopt-job --cancel", 10_000L);
+            } else {
+                String id = jobId;
+                if (id != null && !id.isEmpty()) {
+                    RootShell.run("cmd package art cancel " + id, 10_000L);
+                }
+            }
+        }
+    }
+
+    /**
      * ART 最適化実行の結果。
      */
     public static final class ArtRunResult {
         public final boolean success;
+        public final boolean cancelled;
         public final long elapsedSeconds;
+        public final int processedCount;
+        public final int performedCount;
+        public final int skippedCount;
         public final ArtStats before;
         public final ArtStats after;
         public final String output;
 
-        public ArtRunResult(boolean success, long elapsedSeconds, ArtStats before, ArtStats after, String output) {
+        public ArtRunResult(
+                boolean success,
+                boolean cancelled,
+                long elapsedSeconds,
+                int processedCount,
+                int performedCount,
+                int skippedCount,
+                ArtStats before,
+                ArtStats after,
+                String output
+        ) {
             this.success = success;
+            this.cancelled = cancelled;
             this.elapsedSeconds = elapsedSeconds;
+            this.processedCount = processedCount;
+            this.performedCount = performedCount;
+            this.skippedCount = skippedCount;
             this.before = before;
             this.after = after;
             this.output = output;
@@ -479,22 +602,196 @@ public final class TunerRepository {
     }
 
     /**
-     * ART 事前最適化を実行し、実行前後の統計と所要時間を返す。
+     * リアルタイム進捗を通知しながら ART 事前最適化を実行する。
      *
      * @param fullSpeedProfile false の場合は公式 bg-dexopt-job（並列・推奨）、true の場合は全アプリ speed-profile。
      */
-    public ArtRunResult runArtOptimization(boolean fullSpeedProfile, ArtStats knownBefore) {
-        ArtStats before = (knownBefore != null && knownBefore.available) ? knownBefore : loadArtStats();
-        long startMs = System.currentTimeMillis();
+    public ArtRunResult runArtOptimization(
+            boolean fullSpeedProfile,
+            ArtStats knownBefore,
+            ArtProgressListener listener,
+            ArtCancelHandle cancelHandle
+    ) {
+        final long startMs = System.currentTimeMillis();
+        final Object stateLock = new Object();
+        final ArtPhase[] phase = new ArtPhase[]{ArtPhase.PREPARING};
+        final int[] totalCount = new int[]{0};
+        final int[] processedCount = new int[]{0};
+        final int[] performedCount = new int[]{0};
+        final int[] skippedCount = new int[]{0};
+        final String[] currentPackage = new String[]{""};
+        final Set<String> seenPackages = new HashSet<>();
+        final Set<String> performedPackages = new HashSet<>();
+        final AtomicBoolean running = new AtomicBoolean(true);
 
-        String cmd = fullSpeedProfile
-                ? "cmd package compile -m speed-profile --full -a && cmd package art cleanup"
-                : "cmd package bg-dexopt-job";
-        RootShell.Result res = RootShell.run(cmd, 600_000L);
+        Runnable emitProgress = () -> {
+            if (listener == null) {
+                return;
+            }
+            ArtProgress snap;
+            synchronized (stateLock) {
+                long elapsed = Math.max(0L, (System.currentTimeMillis() - startMs) / 1000L);
+                snap = new ArtProgress(
+                        phase[0],
+                        processedCount[0],
+                        totalCount[0],
+                        performedCount[0],
+                        skippedCount[0],
+                        currentPackage[0],
+                        elapsed
+                );
+            }
+            listener.onProgress(snap);
+        };
+
+        emitProgress.run();
+
+        // 経過秒数を毎秒滑らかに更新するタイマースレッド
+        Thread ticker = new Thread(() -> {
+            while (running.get()) {
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                if (running.get()) {
+                    emitProgress.run();
+                }
+            }
+        }, "m08-art-ticker");
+        ticker.setDaemon(true);
+        ticker.start();
+
+        ArtStats before = (knownBefore != null && knownBefore.available) ? knownBefore : loadArtStats();
+
+        synchronized (stateLock) {
+            phase[0] = fullSpeedProfile ? ArtPhase.FULL_RUNNING : ArtPhase.BG_RUNNING;
+        }
+        emitProgress.run();
+
+        String cmd;
+        if (fullSpeedProfile) {
+            cmd = "echo M08_TOTAL=$(pm list packages 2>/dev/null | wc -l | tr -d ' '); "
+                    + "cmd package compile -m speed-profile --full -v -a; RC=$?; "
+                    + "echo M08_PHASE=CLEANUP; "
+                    + "cmd package art cleanup 2>/dev/null || true; "
+                    + "exit $RC";
+        } else {
+            cmd = "logcat -v raw -T 1 -s ArtService:I & LPID=$!; "
+                    + "cmd package bg-dexopt-job; RC=$?; "
+                    + "kill \"$LPID\" 2>/dev/null || true; "
+                    + "wait \"$LPID\" 2>/dev/null || true; "
+                    + "exit $RC";
+        }
+
+        RootShell.Result res = RootShell.runStreaming(cmd, 600_000L, rawLine -> {
+            String line = rawLine.trim();
+            if (line.isEmpty()) {
+                return;
+            }
+            if (cancelHandle != null) {
+                Matcher cancelMatcher = PATTERN_ART_CANCEL.matcher(line);
+                if (cancelMatcher.find()) {
+                    cancelHandle.setJobId(cancelMatcher.group(1));
+                }
+            }
+
+            boolean changed = false;
+            synchronized (stateLock) {
+                if (line.startsWith("M08_TOTAL=")) {
+                    try {
+                        totalCount[0] = Integer.parseInt(line.substring("M08_TOTAL=".length()).trim());
+                        changed = true;
+                    } catch (NumberFormatException ignored) {
+                        // パース失敗時は不定プログレスのまま継続する
+                    }
+                } else if ("M08_PHASE=CLEANUP".equals(line)) {
+                    phase[0] = ArtPhase.CLEANUP;
+                    currentPackage[0] = "";
+                    changed = true;
+                } else if (fullSpeedProfile) {
+                    Matcher pkgMatcher = PATTERN_COMPILE_PKG.matcher(line);
+                    if (pkgMatcher.matches()) {
+                        String pkg = pkgMatcher.group(1);
+                        currentPackage[0] = pkg;
+                        if (seenPackages.add(pkg)) {
+                            processedCount[0] = seenPackages.size();
+                        }
+                        changed = true;
+                    } else if (line.startsWith("Final Status:")) {
+                        if (line.contains("PERFORMED")) {
+                            performedCount[0]++;
+                            changed = true;
+                        } else if (line.contains("SKIPPED")) {
+                            skippedCount[0]++;
+                            changed = true;
+                        }
+                    }
+                } else {
+                    // bg-dexopt-job の ArtService 出力からパッケージ単位の進捗を集計する
+                    Matcher pkgMatcher = PATTERN_LOGCAT_PKG.matcher(line);
+                    if (pkgMatcher.find()) {
+                        String pkg = pkgMatcher.group(1).trim();
+                        currentPackage[0] = pkg;
+                        boolean isNewPkg = seenPackages.add(pkg);
+                        processedCount[0] = seenPackages.size();
+
+                        Matcher stMatcher = PATTERN_LOGCAT_STATUS.matcher(line);
+                        if (stMatcher.find()) {
+                            String st = stMatcher.group(1);
+                            if ("PERFORMED".equals(st)) {
+                                if (performedPackages.add(pkg)) {
+                                    performedCount[0] = performedPackages.size();
+                                    if (!isNewPkg && skippedCount[0] > 0) {
+                                        skippedCount[0]--;
+                                    }
+                                }
+                            } else if ("SKIPPED".equals(st) && isNewPkg && !performedPackages.contains(pkg)) {
+                                skippedCount[0]++;
+                            }
+                        }
+                        changed = true;
+                    }
+                }
+            }
+
+            if (changed) {
+                emitProgress.run();
+            }
+        });
+
+        synchronized (stateLock) {
+            phase[0] = ArtPhase.RECOUNTING;
+            currentPackage[0] = "";
+        }
+        emitProgress.run();
+
+        ArtStats after = loadArtStats();
+        running.set(false);
+        ticker.interrupt();
 
         long elapsedSec = Math.max(1L, (System.currentTimeMillis() - startMs) / 1000L);
-        ArtStats after = loadArtStats();
-        return new ArtRunResult(res.isSuccess(), elapsedSec, before, after, res.output.trim());
+        boolean wasCancelled = cancelHandle != null && cancelHandle.isCancelled();
+        int finalProcessed;
+        int finalPerformed;
+        int finalSkipped;
+        synchronized (stateLock) {
+            finalProcessed = processedCount[0];
+            finalPerformed = performedCount[0];
+            finalSkipped = skippedCount[0];
+        }
+
+        return new ArtRunResult(
+                res.isSuccess() && !wasCancelled,
+                wasCancelled,
+                elapsedSec,
+                finalProcessed,
+                finalPerformed,
+                finalSkipped,
+                before,
+                after,
+                res.output.trim()
+        );
     }
 
     private static String formatTemp(String milliCelsius) {

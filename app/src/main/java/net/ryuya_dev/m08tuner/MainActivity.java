@@ -30,19 +30,21 @@ import java.util.concurrent.Executors;
 
 /**
  * M08 Smoothness Tuner のメイン設定画面。
- * 既存・追加の全チューニング、ART 事前最適化、常駐ブロートウェアを個別に制御する。
+ * 既存・追加の全チューニング、ART 事前最適化（リアルタイム進捗付き）、常駐ブロートウェアを個別に制御する。
  */
 public final class MainActivity extends AppCompatActivity {
 
     private final TunerRepository repository = new TunerRepository();
     private final ExecutorService controlExecutor = Executors.newSingleThreadExecutor();
     private final ExecutorService artExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService cancelExecutor = Executors.newSingleThreadExecutor();
 
     private final Map<String, RowHolder> featureRows = new HashMap<>();
     private final Map<String, RowHolder> bloatRows = new HashMap<>();
 
     private TunerRepository.Snapshot latestSnapshot = new TunerRepository.Snapshot();
     private TunerRepository.ArtStats latestArtStats = new TunerRepository.ArtStats(false, 0, 0);
+    private TunerRepository.ArtCancelHandle activeArtCancelHandle = null;
 
     private boolean suppressSwitchEvents = false;
     private boolean controlBusy = false;
@@ -61,7 +63,13 @@ public final class MainActivity extends AppCompatActivity {
     private MaterialTextView metricMounts;
     private MaterialCardView softRebootBanner;
     private MaterialTextView artStatsText;
+    private View artProgressPanel;
+    private MaterialTextView artProgressTitle;
+    private MaterialTextView artProgressElapsed;
     private LinearProgressIndicator artProgress;
+    private MaterialTextView artProgressDetail;
+    private MaterialTextView artProgressPackage;
+    private MaterialButton artCancelButton;
     private MaterialButton artBgDexoptButton;
     private MaterialButton artSpeedProfileButton;
     private MaterialTextView logText;
@@ -108,6 +116,7 @@ public final class MainActivity extends AppCompatActivity {
         super.onDestroy();
         controlExecutor.shutdownNow();
         artExecutor.shutdownNow();
+        cancelExecutor.shutdownNow();
     }
 
     private void bindViews() {
@@ -123,7 +132,13 @@ public final class MainActivity extends AppCompatActivity {
         metricMounts = findViewById(R.id.metricMounts);
         softRebootBanner = findViewById(R.id.softRebootBanner);
         artStatsText = findViewById(R.id.artStatsText);
+        artProgressPanel = findViewById(R.id.artProgressPanel);
+        artProgressTitle = findViewById(R.id.artProgressTitle);
+        artProgressElapsed = findViewById(R.id.artProgressElapsed);
         artProgress = findViewById(R.id.artProgress);
+        artProgressDetail = findViewById(R.id.artProgressDetail);
+        artProgressPackage = findViewById(R.id.artProgressPackage);
+        artCancelButton = findViewById(R.id.artCancelButton);
         artBgDexoptButton = findViewById(R.id.artBgDexoptButton);
         artSpeedProfileButton = findViewById(R.id.artSpeedProfileButton);
         logText = findViewById(R.id.logText);
@@ -223,6 +238,7 @@ public final class MainActivity extends AppCompatActivity {
         findViewById(R.id.bannerSoftRebootButton).setOnClickListener(v -> confirmSoftReboot());
         artBgDexoptButton.setOnClickListener(v -> runArtOptimization(false));
         artSpeedProfileButton.setOnClickListener(v -> confirmFullArtOptimization());
+        artCancelButton.setOnClickListener(v -> cancelArtOptimization());
     }
 
     private void refreshAll(boolean alsoLoadArtStats) {
@@ -355,35 +371,66 @@ public final class MainActivity extends AppCompatActivity {
                 .show();
     }
 
+    private void cancelArtOptimization() {
+        TunerRepository.ArtCancelHandle handle = activeArtCancelHandle;
+        if (handle == null) {
+            return;
+        }
+        artCancelButton.setEnabled(false);
+        artProgressTitle.setText(R.string.art_cancelling);
+        cancelExecutor.execute(handle::requestCancel);
+    }
+
     private void runArtOptimization(boolean fullSpeedProfile) {
         if (artBusy || !latestSnapshot.rootAvailable) {
             return;
         }
         artBusy = true;
+        TunerRepository.ArtCancelHandle cancelHandle = new TunerRepository.ArtCancelHandle(fullSpeedProfile);
+        activeArtCancelHandle = cancelHandle;
         updateArtButtons();
-        artProgress.setVisibility(View.VISIBLE);
-        artStatsText.setText(R.string.status_busy_art);
+        artCancelButton.setEnabled(true);
+        artProgressPanel.setVisibility(View.VISIBLE);
+        artProgress.setIndeterminate(true);
+        artProgressTitle.setText(R.string.art_phase_preparing);
+        artProgressElapsed.setText(getString(R.string.art_progress_elapsed, 0, 0));
+        artProgressDetail.setText("");
+        artProgressPackage.setText("");
 
         TunerRepository.ArtStats beforeCopy = latestArtStats;
         artExecutor.execute(() -> {
-            TunerRepository.ArtRunResult result = repository.runArtOptimization(fullSpeedProfile, beforeCopy);
+            TunerRepository.ArtRunResult result = repository.runArtOptimization(
+                    fullSpeedProfile,
+                    beforeCopy,
+                    progress -> runOnUiThread(() -> renderArtProgress(progress)),
+                    cancelHandle
+            );
             runOnUiThread(() -> {
                 artBusy = false;
-                artProgress.setVisibility(View.GONE);
+                activeArtCancelHandle = null;
+                artProgressPanel.setVisibility(View.GONE);
                 latestArtStats = result.after;
                 updateArtButtons();
                 renderArtStats(result.after);
-                if (result.success) {
+                if (result.cancelled) {
+                    String summary = getString(
+                            R.string.art_cancelled_format,
+                            result.elapsedSeconds,
+                            result.processedCount
+                    );
+                    Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
+                    appendLogBanner(summary);
+                } else if (result.success) {
                     String summary = getString(
                             R.string.art_done_format,
                             result.elapsedSeconds,
+                            result.performedCount,
+                            result.skippedCount,
                             result.before.optimizedCount,
-                            result.after.optimizedCount,
-                            result.before.verifyCount,
-                            result.after.verifyCount
+                            result.after.optimizedCount
                     );
                     Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
-                    appendLogBanner(summary + (result.output.isEmpty() ? "" : "\n" + result.output));
+                    appendLogBanner(summary);
                 } else {
                     String err = getString(R.string.art_failed_format, result.output);
                     Toast.makeText(this, err, Toast.LENGTH_LONG).show();
@@ -391,6 +438,68 @@ public final class MainActivity extends AppCompatActivity {
                 }
             });
         });
+    }
+
+    private void renderArtProgress(TunerRepository.ArtProgress progress) {
+        if (!artBusy || progress == null) {
+            return;
+        }
+        long minutes = progress.elapsedSeconds / 60L;
+        long seconds = progress.elapsedSeconds % 60L;
+        artProgressElapsed.setText(getString(R.string.art_progress_elapsed, minutes, seconds));
+
+        int percent = progress.getPercent();
+        switch (progress.phase) {
+            case PREPARING:
+                artProgressTitle.setText(R.string.art_phase_preparing);
+                break;
+            case BG_RUNNING:
+                artProgressTitle.setText(R.string.art_phase_bg_running);
+                break;
+            case FULL_RUNNING:
+                if (percent >= 0) {
+                    artProgressTitle.setText(getString(R.string.art_phase_full_running, percent));
+                    artProgress.setProgressCompat(percent, true);
+                } else {
+                    artProgressTitle.setText(R.string.status_busy_art);
+                }
+                break;
+            case CLEANUP:
+                artProgressTitle.setText(R.string.art_phase_cleanup);
+                if (percent >= 0) {
+                    artProgress.setProgressCompat(100, true);
+                }
+                break;
+            case RECOUNTING:
+                artProgressTitle.setText(R.string.art_phase_recounting);
+                break;
+        }
+
+        if (progress.totalCount > 0) {
+            artProgressDetail.setText(getString(
+                    R.string.art_progress_detail_total,
+                    progress.processedCount,
+                    progress.totalCount,
+                    progress.performedCount,
+                    progress.skippedCount
+            ));
+        } else if (progress.processedCount > 0) {
+            artProgressDetail.setText(getString(
+                    R.string.art_progress_detail_count,
+                    progress.processedCount,
+                    progress.performedCount,
+                    progress.skippedCount
+            ));
+        } else {
+            artProgressDetail.setText("");
+        }
+
+        if (progress.currentPackage != null && !progress.currentPackage.isEmpty()) {
+            artProgressPackage.setText(getString(R.string.art_progress_pkg, progress.currentPackage));
+            artProgressPackage.setVisibility(View.VISIBLE);
+        } else {
+            artProgressPackage.setVisibility(View.GONE);
+        }
     }
 
     private void appendLogBanner(String message) {
@@ -500,9 +609,6 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void renderArtStats(TunerRepository.ArtStats stats) {
-        if (artBusy) {
-            return;
-        }
         if (stats != null && stats.available) {
             artStatsText.setText(getString(R.string.art_stats_format, stats.optimizedCount, stats.verifyCount));
         } else {

@@ -15,8 +15,8 @@ android {
         applicationId 'net.ryuya_dev.m08tuner'
         minSdk 35
         targetSdk 36
-        versionCode 200
-        versionName '2.0.0'
+        versionCode 201
+        versionName '2.0.1'
     }
     signingConfigs {
         if (signingPropsFile.isFile()) {

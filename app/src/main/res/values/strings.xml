@@ -83,7 +83,19 @@
     <string name="art_stats_unavailable">root 接続後に集計されます</string>
     <string name="btn_art_bg_dexopt">推奨 ART 最適化 (bg-dexopt)</string>
     <string name="btn_art_speed_profile">全アプリ speed-profile 実行</string>
-    <string name="art_done_format">ART 最適化が完了しました（%1$d 秒 / 最適化済み: %2$d → %3$d 件、未最適化: %4$d → %5$d 件）</string>
+    <string name="btn_art_cancel">最適化をキャンセル</string>
+    <string name="art_phase_preparing">ART 最適化を準備中…</string>
+    <string name="art_phase_bg_running">推奨 ART 最適化 (bg-dexopt) 実行中…</string>
+    <string name="art_phase_full_running">全アプリ speed-profile 実行中… (%1$d%%)</string>
+    <string name="art_phase_cleanup">不要ファイルを整理中…</string>
+    <string name="art_phase_recounting">最適化結果を集計中…</string>
+    <string name="art_progress_detail_total">処理済み: %1$d / %2$d 件（最適化: %3$d / スキップ: %4$d）</string>
+    <string name="art_progress_detail_count">処理済み: %1$d 件（最適化: %2$d / スキップ: %3$d）</string>
+    <string name="art_progress_pkg">処理中: %1$s</string>
+    <string name="art_progress_elapsed">%1$d:%2$02d</string>
+    <string name="art_cancelling">キャンセルを送信しました…</string>
+    <string name="art_cancelled_format">ART 最適化をキャンセルしました（%1$d 秒・処理済み %2$d 件）</string>
+    <string name="art_done_format">ART 最適化が完了しました（%1$d 秒 / 最適化: %2$d 件・スキップ: %3$d 件 / 最適化済み総数: %4$d → %5$d 件）</string>
     <string name="art_failed_format">ART 最適化がエラーで終了しました: %1$s</string>
 
     <string name="section_bloat_title">常駐ブロートウェア個別管理</string>
