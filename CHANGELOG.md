@@ -1,5 +1,12 @@
 # Changelog
 
+## v2.1.0 (2026-12-07)
+
+- **スリープ中通知遅延の修正トグル（`sleep_notif_fix`）をモジュールおよび設定アプリへ追加しました**
+  - M08 標準の超攻撃的 Deep Doze（画面消灯わずか約 60 秒で突入し、1〜6 時間バックグラウンド通信・通常優先度プッシュを凍結）のみを安全に無効化し、省電力性の高い **Light Doze は有効のまま維持** します（`cmd deviceidle disable deep` / `enable light`）
+  - あわせて `app_standby_enabled=0` により、LINE やメッセージ等の通知アプリが `RARE` / `RESTRICTED` バケットへ自動降格されて通知が遅延するのを防ぎます
+  - 個別 ON/OFF に対応し、OFF に戻すと即座に Deep Doze と App Standby を標準状態へ復元します（ソフトリブート後も `watch.sh` により自動維持）
+
 ## v2.0.2 (2026-12-06)
 
 - **専用設定アプリ（`net.ryuya_dev.m08tuner`）へ R8 最適化・リソース縮小・ロケール最適化を適用し大幅に軽量化しました**

@@ -27,7 +27,7 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
 
 ## 機能一覧（すべて専用アプリから個別 ON/OFF 可能）
 
-設定は `/data/adb/m08_smooth_tune/config.conf` に保存され、既存機能も含めて **全 10 項目を個別に ON/OFF** できます。OFF にした項目は即座に標準値へ復元されます。
+設定は `/data/adb/m08_smooth_tune/config.conf` に保存され、既存機能も含めて **全 11 項目を個別に ON/OFF** できます。OFF にした項目は即座に標準値へ復元されます。
 
 ### 1. 基本パフォーマンス最適化（既存機能）
 
@@ -53,7 +53,9 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
    - 60Hz 描画期限を 23.6ms → 15.6ms へ短縮し、`min_60_mml=180`・`min_60=160`・`debug.sf.latch_unsignaled=1` を適用
 9. **90Hz SurfaceFlinger 最適化** (`sf_90hz_timing`) ※ソフトリブート後に反映
    - 90Hz 描画期限を 19.2ms → 13.1ms（MediaTek 標準値）へ復元
-10. **ソフトリブート後の自動維持** (`soft_reboot_keep`)
+10. **スリープ中通知遅延の修正** (`sleep_notif_fix`)
+    - 画面消灯約 60 秒で即突入する M08 の Deep Doze のみ無効化し（Light Doze 省電力は維持）、`app_standby_enabled=0` で LINE 等の `RARE`/`RESTRICTED` 降格を防止
+11. **ソフトリブート後の自動維持** (`soft_reboot_keep`)
     - 超軽量ウォッチドッグ（`watch.sh`）により、ソフトリブート後も設定を自動維持（フルリブート時は必ず解除）
 
 ### 3. ART 事前最適化（専用アプリ）

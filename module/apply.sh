@@ -20,6 +20,7 @@ app_opt_rr_unlock=1
 sf_60hz_guard=1
 sf_60hz_timing=1
 sf_90hz_timing=1
+sleep_notif_fix=1
 soft_reboot_keep=1
 
 ensure_config() {
@@ -35,6 +36,7 @@ app_opt_rr_unlock=1
 sf_60hz_guard=1
 sf_60hz_timing=1
 sf_90hz_timing=1
+sleep_notif_fix=1
 soft_reboot_keep=1
 EOF
         chmod 0644 "$CONF_FILE" 2>/dev/null || true
@@ -42,7 +44,7 @@ EOF
     # 許可されたキーかつ 0/1 のみ読み込む
     while IFS='=' read -r k v; do
         case "$k" in
-            uclamp_tune|core_ctl_tune|vm_tune|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|soft_reboot_keep)
+            uclamp_tune|core_ctl_tune|vm_tune|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|sleep_notif_fix|soft_reboot_keep)
                 case "$v" in
                     0|1) eval "$k=$v" ;;
                 esac
@@ -278,10 +280,20 @@ ensure_config
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.90 19200000
     fi
 
-    # 8. 60Hz 設定時の group 8 誤切替ガードを同期
+    # 8. スリープ中通知遅延の修正（60秒即 Deep Doze のみ無効化し Light Doze は維持＋App Standby 降格防止）
+    if [ "$sleep_notif_fix" = "1" ]; then
+        cmd deviceidle disable deep </dev/null >/dev/null 2>&1 || true
+        cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true
+        settings put global app_standby_enabled 0 </dev/null >/dev/null 2>&1 || true
+    else
+        cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true
+        settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true
+    fi
+
+    # 9. 60Hz 設定時の group 8 誤切替ガードを同期
     sync_60hz_guard
 
-    # 9. ウォッチドッグの起動・停止を反映
+    # 10. ウォッチドッグの起動・停止を反映
     manage_watchdog
 
     watch_pid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
@@ -300,6 +312,7 @@ ensure_config
     echo "watchdog=$watch_state"
     echo "mounts: thermal=$thermal_mount app_opt=$appopt_mount (cpu=$app_opt_cpu_unlock rr=$app_opt_rr_unlock)"
     echo "60hz_guard=$guard_state (peak=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null) min=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null))"
+    echo "sleep_notif: deep_doze=$(cmd deviceidle enabled deep </dev/null 2>/dev/null) light_doze=$(cmd deviceidle enabled light </dev/null 2>/dev/null) app_standby=$(settings get global app_standby_enabled </dev/null 2>/dev/null)"
     echo "sf_prop: 60=$(getprop vendor.debug.sf.dynamic_duration.sf.late.60) 90=$(getprop vendor.debug.sf.dynamic_duration.sf.late.90) mml=$(getprop vendor.debug.sf.cpupolicy.min_60_mml) latch=$(getprop debug.sf.latch_unsignaled)"
     echo "rt_uclamp=$(cat /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null)"
     echo "top-app: min=$(cat /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null)"

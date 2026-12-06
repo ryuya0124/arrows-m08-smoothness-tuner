@@ -73,6 +73,9 @@
     <string name="feat_sf_90hz_title">90Hz SurfaceFlinger 最適化</string>
     <string name="feat_sf_90hz_desc">90Hz 描画期限を 19.2ms→13.1ms（MediaTek 標準値）へ戻し、描画遅延を軽減します。※ソフトリブート後に反映</string>
 
+    <string name="feat_sleep_notif_title">スリープ中通知遅延の修正</string>
+    <string name="feat_sleep_notif_desc">画面消灯 60 秒で突入する Deep Doze のみ無効化し（Light Doze 省電力は維持）、App Standby による通知アプリ制限も解除します。</string>
+
     <string name="feat_soft_reboot_keep_title">ソフトリブート後の自動維持</string>
     <string name="feat_soft_reboot_keep_desc">超軽量ウォッチドッグでソフトリブート後も設定を維持します（フルリブート時は必ず解除されます）。</string>
 

@@ -27,6 +27,7 @@ public final class TunerRepository {
     public static final String KEY_SF_60HZ_GUARD = "sf_60hz_guard";
     public static final String KEY_SF_60HZ_TIMING = "sf_60hz_timing";
     public static final String KEY_SF_90HZ_TIMING = "sf_90hz_timing";
+    public static final String KEY_SLEEP_NOTIF = "sleep_notif_fix";
     public static final String KEY_SOFT_REBOOT_KEEP = "soft_reboot_keep";
 
     public static final String BLOAT_FCNT_AI = "fcnt_ai";
@@ -273,6 +274,7 @@ public final class TunerRepository {
             new FeatureSpec(KEY_SF_60HZ_GUARD, R.string.feat_60hz_guard_title, R.string.feat_60hz_guard_desc, false, false),
             new FeatureSpec(KEY_SF_60HZ_TIMING, R.string.feat_sf_60hz_title, R.string.feat_sf_60hz_desc, false, true),
             new FeatureSpec(KEY_SF_90HZ_TIMING, R.string.feat_sf_90hz_title, R.string.feat_sf_90hz_desc, false, true),
+            new FeatureSpec(KEY_SLEEP_NOTIF, R.string.feat_sleep_notif_title, R.string.feat_sleep_notif_desc, false, false),
             new FeatureSpec(KEY_SOFT_REBOOT_KEEP, R.string.feat_soft_reboot_keep_title, R.string.feat_soft_reboot_keep_desc, false, false)
     ));
 
@@ -503,11 +505,23 @@ public final class TunerRepository {
             confLines.append(spec.key).append('=').append(value ? '1' : '0').append('\n');
         }
 
-        String cmd = "mkdir -p " + CONF_DIR
-                + " && printf '%s' '" + confLines + "' > " + CONF_FILE
-                + " && chmod 0644 " + CONF_FILE
-                + " && if [ -f " + MOD_DIR + "/apply.sh ]; then sh " + MOD_DIR + "/apply.sh app-toggle; fi";
-        return RootShell.run(cmd, 30_000L);
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("mkdir -p ").append(CONF_DIR)
+                .append(" && printf '%s' '").append(confLines).append("' > ").append(CONF_FILE)
+                .append(" && chmod 0644 ").append(CONF_FILE)
+                .append(" && if [ -f ").append(MOD_DIR).append("/apply.sh ]; then sh ").append(MOD_DIR).append("/apply.sh app-toggle; fi");
+        // 旧版モジュール導入中でもスリープ通知修正の切替だけは即時反映する
+        if (KEY_SLEEP_NOTIF.equals(key)) {
+            if (enabled) {
+                cmd.append(" && cmd deviceidle disable deep </dev/null >/dev/null 2>&1 || true")
+                        .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true")
+                        .append("; settings put global app_standby_enabled 0 </dev/null >/dev/null 2>&1 || true");
+            } else {
+                cmd.append(" && cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true")
+                        .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true");
+            }
+        }
+        return RootShell.run(cmd.toString(), 30_000L);
     }
 
     /**
