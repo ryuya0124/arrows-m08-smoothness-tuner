@@ -23,15 +23,30 @@ printf "%s\n" "$$" > "$PIDFILE"
 trap 'rm -f "$PIDFILE"; rm -rf "$LOCKDIR"; exit 0' INT TERM HUP
 
 load_flags() {
-    uclamp_tune=1
-    core_ctl_tune=1
-    vm_tune=1
+    uclamp_rt_tune=1
+    uclamp_top_app_tune=1
+    uclamp_fg_tune=1
+    core_ctl_big_unisolate=1
+    vm_swappiness=1
+    zram_page_cluster=1
     sf_60hz_guard=1
     soft_reboot_keep=1
     [ -f "$CONF_FILE" ] || return 0
     while IFS='=' read -r k v; do
         case "$k" in
-            uclamp_tune|core_ctl_tune|vm_tune|sf_60hz_guard|soft_reboot_keep)
+            uclamp_tune)
+                case "$v" in 0|1) uclamp_rt_tune="$v"; uclamp_top_app_tune="$v"; uclamp_fg_tune="$v" ;; esac
+                ;;
+            core_ctl_tune)
+                case "$v" in 0|1) core_ctl_big_unisolate="$v" ;; esac
+                ;;
+            vm_tune)
+                case "$v" in 0|1) vm_swappiness="$v" ;; esac
+                ;;
+            memory_diet)
+                case "$v" in 0|1) zram_page_cluster="$v" ;; esac
+                ;;
+            uclamp_rt_tune|uclamp_top_app_tune|uclamp_fg_tune|core_ctl_big_unisolate|vm_swappiness|zram_page_cluster|sf_60hz_guard|soft_reboot_keep)
                 case "$v" in 0|1) eval "$k=$v" ;; esac
                 ;;
         esac
@@ -57,18 +72,25 @@ wait_android_ready() {
 }
 
 check_drift() {
-    # 有効な項目だけをシェル組み込み read でチェックし、通常時の fork をゼロに保つ
-    if [ "$uclamp_tune" = "1" ]; then
+    # 有効な個別項目だけをシェル組み込み read でチェックし、通常時の fork をゼロに保つ
+    if [ "$uclamp_rt_tune" = "1" ]; then
         read -r v < /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null && [ "$v" != "384" ] && return 0
+    fi
+    if [ "$uclamp_top_app_tune" = "1" ]; then
         read -r v < /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
+    fi
+    if [ "$uclamp_fg_tune" = "1" ]; then
         read -r v < /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null && [ "$v" != "1" ] && return 0
         read -r v < /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null && [ "$v" = "0.00" ] && return 0
     fi
-    if [ "$core_ctl_tune" = "1" ]; then
+    if [ "$core_ctl_big_unisolate" = "1" ]; then
         read -r v < /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null && [ "$v" != "1" ] && return 0
     fi
-    if [ "$vm_tune" = "1" ]; then
+    if [ "$vm_swappiness" = "1" ]; then
         read -r v < /proc/sys/vm/swappiness 2>/dev/null && [ "$v" != "40" ] && return 0
+    fi
+    if [ "$zram_page_cluster" = "1" ]; then
+        read -r v < /proc/sys/vm/page-cluster 2>/dev/null && [ "$v" != "0" ] && return 0
     fi
     return 1
 }

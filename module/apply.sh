@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# arrows M08 (MT6897) 向け機能別 ON/OFF 対応チューニング適用スクリプト
+# arrows M08 (MT6897) 向け全項目・完全個別 ON/OFF 対応チューニング適用スクリプト
 
 MODDIR=${0%/*}
 LOG="$MODDIR/last_apply.log"
@@ -10,16 +10,24 @@ MANAGED_MIN_FLAG="$MODDIR/.managed_min_rr"
 SETTINGS_STAMP="$MODDIR/.settings_stamp"
 SETTINGS_XML="/data/system/users/0/settings_system.xml"
 
-# 既定値（設定ファイルがない場合はすべて有効）
-uclamp_tune=1
-core_ctl_tune=1
-vm_tune=1
-memory_diet=1
+# 既定値（全 20 個別トグル＋キャッシュプロセス上限）
+uclamp_rt_tune=1
+uclamp_top_app_tune=1
+uclamp_fg_tune=1
+core_ctl_big_unisolate=1
+core_ctl_up_thres=1
+vm_swappiness=1
+vm_vfs_watermark=1
+zram_page_cluster=1
+vm_dirty_tune=1
+app_freezer_tune=1
 thermal_cap_relax=1
 app_opt_cpu_unlock=1
 app_opt_rr_unlock=1
 sf_60hz_guard=1
-sf_60hz_timing=1
+sf_60hz_duration=1
+sf_60hz_cpupolicy=1
+sf_latch_unsignaled=1
 sf_90hz_timing=1
 sleep_notif_fix=1
 soft_reboot_keep=1
@@ -29,15 +37,23 @@ ensure_config() {
     mkdir -p "$CONF_DIR" 2>/dev/null || true
     if [ ! -f "$CONF_FILE" ]; then
         cat <<'EOF' > "$CONF_FILE"
-uclamp_tune=1
-core_ctl_tune=1
-vm_tune=1
-memory_diet=1
+uclamp_rt_tune=1
+uclamp_top_app_tune=1
+uclamp_fg_tune=1
+core_ctl_big_unisolate=1
+core_ctl_up_thres=1
+vm_swappiness=1
+vm_vfs_watermark=1
+zram_page_cluster=1
+vm_dirty_tune=1
+app_freezer_tune=1
 thermal_cap_relax=1
 app_opt_cpu_unlock=1
 app_opt_rr_unlock=1
 sf_60hz_guard=1
-sf_60hz_timing=1
+sf_60hz_duration=1
+sf_60hz_cpupolicy=1
+sf_latch_unsignaled=1
 sf_90hz_timing=1
 sleep_notif_fix=1
 soft_reboot_keep=1
@@ -45,10 +61,32 @@ max_cached_processes=32
 EOF
         chmod 0644 "$CONF_FILE" 2>/dev/null || true
     fi
-    # 許可されたキーかつ 0/1 のみ読み込む
+
+    # 1パス目：旧バージョンの統合キーからの移行互換
     while IFS='=' read -r k v; do
         case "$k" in
-            uclamp_tune|core_ctl_tune|vm_tune|memory_diet|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|sleep_notif_fix|soft_reboot_keep)
+            uclamp_tune)
+                case "$v" in 0|1) uclamp_rt_tune="$v"; uclamp_top_app_tune="$v"; uclamp_fg_tune="$v" ;; esac
+                ;;
+            core_ctl_tune)
+                case "$v" in 0|1) core_ctl_big_unisolate="$v"; core_ctl_up_thres="$v" ;; esac
+                ;;
+            vm_tune)
+                case "$v" in 0|1) vm_swappiness="$v"; vm_vfs_watermark="$v" ;; esac
+                ;;
+            memory_diet)
+                case "$v" in 0|1) zram_page_cluster="$v"; vm_dirty_tune="$v"; app_freezer_tune="$v" ;; esac
+                ;;
+            sf_60hz_timing)
+                case "$v" in 0|1) sf_60hz_duration="$v"; sf_60hz_cpupolicy="$v"; sf_latch_unsignaled="$v" ;; esac
+                ;;
+        esac
+    done < "$CONF_FILE"
+
+    # 2パス目：許可された個別キー（0/1 およびキャッシュ上限値）を読み込む
+    while IFS='=' read -r k v; do
+        case "$k" in
+            uclamp_rt_tune|uclamp_top_app_tune|uclamp_fg_tune|core_ctl_big_unisolate|core_ctl_up_thres|vm_swappiness|vm_vfs_watermark|zram_page_cluster|vm_dirty_tune|app_freezer_tune|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_duration|sf_60hz_cpupolicy|sf_latch_unsignaled|sf_90hz_timing|sleep_notif_fix|soft_reboot_keep)
                 case "$v" in
                     0|1) eval "$k=$v" ;;
                 esac
@@ -130,61 +168,84 @@ ensure_config
 {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] m08_smooth_tune apply start (reason=$REASON)"
 
-    # 1. RT スレッドとフォアグラウンド／トップアプリの uclamp 最適化
-    if [ "$uclamp_tune" = "1" ]; then
+    # 1. uclamp 個別最適化（RT / top-app / foreground）
+    if [ "$uclamp_rt_tune" = "1" ]; then
         write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 384
+    else
+        write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 0
+    fi
+
+    if [ "$uclamp_top_app_tune" = "1" ]; then
         write_val /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 1
         write_val /dev/cpuctl/top-app/cpu.uclamp.min 15
+    else
+        write_val /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 0
+        write_val /dev/cpuctl/top-app/cpu.uclamp.min 0
+    fi
+
+    if [ "$uclamp_fg_tune" = "1" ]; then
         write_val /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 1
         write_val /dev/cpuctl/foreground/cpu.uclamp.min 20
     else
-        write_val /proc/sys/kernel/sched_util_clamp_min_rt_default 0
-        write_val /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 0
-        write_val /dev/cpuctl/top-app/cpu.uclamp.min 0
         write_val /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 0
         write_val /dev/cpuctl/foreground/cpu.uclamp.min 0
     fi
 
-    # 2. Big / Medium コアの移行性改善（Big コア隔離の解除）
-    if [ "$core_ctl_tune" = "1" ]; then
+    # 2. core_ctl 個別最適化（Big コア隔離解除 / コア移行しきい値）
+    if [ "$core_ctl_big_unisolate" = "1" ]; then
         write_val /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 1
+    else
+        write_val /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 0
+    fi
+
+    if [ "$core_ctl_up_thres" = "1" ]; then
         write_val /sys/devices/system/cpu/cpu4/core_ctl/up_thres 70
         write_val /sys/devices/system/cpu/cpu0/core_ctl/up_thres 70
     else
-        write_val /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 0
         write_val /sys/devices/system/cpu/cpu4/core_ctl/up_thres 100
         write_val /sys/devices/system/cpu/cpu0/core_ctl/up_thres 80
     fi
 
-    # 3. RAM 12GB 向けのメモリ・ZRAM スワップ適正化
-    if [ "$vm_tune" = "1" ]; then
+    # 3. メモリ・ZRAM・ダイエット個別最適化
+    if [ "$vm_swappiness" = "1" ]; then
         write_val /proc/sys/vm/swappiness 40
+    else
+        write_val /proc/sys/vm/swappiness 100
+    fi
+
+    if [ "$vm_vfs_watermark" = "1" ]; then
         write_val /proc/sys/vm/vfs_cache_pressure 60
         write_val /proc/sys/vm/watermark_scale_factor 30
     else
-        write_val /proc/sys/vm/swappiness 100
         write_val /proc/sys/vm/vfs_cache_pressure 100
         write_val /proc/sys/vm/watermark_scale_factor 95
     fi
 
-    # 3b. メモリダイエット強化（ZRAM 先読み停止・ダーティキャッシュ・Freezer 有効化）
-    if [ "$memory_diet" = "1" ]; then
+    if [ "$zram_page_cluster" = "1" ]; then
         write_val /proc/sys/vm/page-cluster 0
+    else
+        write_val /proc/sys/vm/page-cluster 3
+    fi
+
+    if [ "$vm_dirty_tune" = "1" ]; then
         write_val /proc/sys/vm/dirty_background_ratio 5
         write_val /proc/sys/vm/dirty_ratio 15
         write_val /proc/sys/vm/extra_free_kbytes 49152
         write_val /proc/sys/vm/stat_interval 10
-        settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true
     else
-        write_val /proc/sys/vm/page-cluster 3
         write_val /proc/sys/vm/dirty_background_ratio 10
         write_val /proc/sys/vm/dirty_ratio 20
         write_val /proc/sys/vm/extra_free_kbytes 24300
         write_val /proc/sys/vm/stat_interval 1
+    fi
+
+    if [ "$app_freezer_tune" = "1" ]; then
+        settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true
+    else
         settings put global cached_apps_freezer device_default </dev/null >/dev/null 2>&1 || true
     fi
 
-    # 3c. キャッシュプロセス上限の個別指定（0=端末標準 80、16/24/32/48/64=指定値）
+    # キャッシュプロセス上限の個別指定（0=端末標準 80、16/24/32/48/64=指定値）
     case "$max_cached_processes" in
         16|24|32|48|64)
             device_config put activity_manager max_cached_processes "$max_cached_processes" </dev/null >/dev/null 2>&1 || true
@@ -288,24 +349,31 @@ ensure_config
         fi
     fi
 
-    # 6. 60Hz 向け SurfaceFlinger プロパティ（ソフトリブート後に SurfaceFlinger へ反映）
-    if [ "$sf_60hz_timing" = "1" ]; then
+    # 6. SurfaceFlinger プロパティ個別最適化（ソフトリブート後に SurfaceFlinger へ反映）
+    if [ "$sf_60hz_duration" = "1" ]; then
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.60 15600000
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.60 15600000
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.60 15600000
-        set_prop_safe vendor.debug.sf.cpupolicy.min_60_mml 180
-        set_prop_safe vendor.debug.sf.cpupolicy.min_60 160
-        set_prop_safe debug.sf.latch_unsignaled 1
     else
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.60 23600000
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.60 23600000
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.60 23600000
+    fi
+
+    if [ "$sf_60hz_cpupolicy" = "1" ]; then
+        set_prop_safe vendor.debug.sf.cpupolicy.min_60_mml 180
+        set_prop_safe vendor.debug.sf.cpupolicy.min_60 160
+    else
         set_prop_safe vendor.debug.sf.cpupolicy.min_60_mml 88
         set_prop_safe vendor.debug.sf.cpupolicy.min_60 88
+    fi
+
+    if [ "$sf_latch_unsignaled" = "1" ]; then
+        set_prop_safe debug.sf.latch_unsignaled 1
+    else
         set_prop_safe debug.sf.latch_unsignaled 0
     fi
 
-    # 7. 90Hz 向け SurfaceFlinger プロパティ（ソフトリブート後に SurfaceFlinger へ反映）
     if [ "$sf_90hz_timing" = "1" ]; then
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.late.90 13100000
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.early.90 13100000
@@ -316,7 +384,7 @@ ensure_config
         set_prop_safe vendor.debug.sf.dynamic_duration.sf.earlyGl.90 19200000
     fi
 
-    # 8. スリープ中通知遅延の修正（M08 独自の 60 秒即 Deep Doze を AOSP 標準タイマーへ正常化）
+    # 7. スリープ中通知の AOSP 標準化（M08 独自の 60 秒即 Deep Doze を AOSP 標準タイマーへ正常化）
     AOSP_IDLE_CONST="light_after_inactive_to=180000,light_idle_to=300000,light_max_idle_to=900000,inactive_to=1800000,sensing_to=240000,locating_to=30000,motion_inactive_to=600000,idle_after_inactive_to=1800000,idle_pending_to=300000,max_idle_pending_to=600000,idle_to=3600000,max_idle_to=21600000,min_time_to_alarm=3600000"
     if [ "$sleep_notif_fix" = "1" ]; then
         cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true
@@ -330,10 +398,10 @@ ensure_config
         settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true
     fi
 
-    # 9. 60Hz 設定時の group 8 誤切替ガードを同期
+    # 8. 60Hz 設定時の group 8 誤切替ガードを同期
     sync_60hz_guard
 
-    # 10. ウォッチドッグの起動・停止を反映
+    # 9. ウォッチドッグの起動・停止を反映
     manage_watchdog
 
     watch_pid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)

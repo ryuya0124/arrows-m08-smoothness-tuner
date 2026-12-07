@@ -14,47 +14,61 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * M08 チューニングモジュール設定・ART 最適化・常駐アプリ管理を扱うリポジトリ。
+ * M08 チューニングモジュール設定（全 20 個別項目＋キャッシュ上限）・ART 最適化・常駐 29 パッケージ個別管理を扱うリポジトリ。
  */
 public final class TunerRepository {
 
-    public static final String KEY_UCLAMP = "uclamp_tune";
-    public static final String KEY_CORE_CTL = "core_ctl_tune";
-    public static final String KEY_VM = "vm_tune";
-    public static final String KEY_MEMORY_DIET = "memory_diet";
+    // CPU・スケジューラ個別キー（5 項目）
+    public static final String KEY_UCLAMP_RT = "uclamp_rt_tune";
+    public static final String KEY_UCLAMP_TOP = "uclamp_top_app_tune";
+    public static final String KEY_UCLAMP_FG = "uclamp_fg_tune";
+    public static final String KEY_CORE_BIG = "core_ctl_big_unisolate";
+    public static final String KEY_CORE_UP = "core_ctl_up_thres";
+
+    // メモリ・ZRAM ダイエット個別キー（5 項目＋上限選択）
+    public static final String KEY_VM_SWAPPINESS = "vm_swappiness";
+    public static final String KEY_VM_VFS_WM = "vm_vfs_watermark";
+    public static final String KEY_ZRAM_PC = "zram_page_cluster";
+    public static final String KEY_VM_DIRTY = "vm_dirty_tune";
+    public static final String KEY_APP_FREEZER = "app_freezer_tune";
+    public static final String KEY_MAX_CACHED = "max_cached_processes";
+    public static final List<Integer> VALID_MAX_CACHED = Collections.unmodifiableList(Arrays.asList(0, 16, 24, 32, 48, 64));
+
+    // サーマル・app_opt・表示・通知・維持個別キー（10 項目）
     public static final String KEY_THERMAL = "thermal_cap_relax";
     public static final String KEY_APP_OPT_CPU = "app_opt_cpu_unlock";
     public static final String KEY_APP_OPT_RR = "app_opt_rr_unlock";
     public static final String KEY_SF_60HZ_GUARD = "sf_60hz_guard";
-    public static final String KEY_SF_60HZ_TIMING = "sf_60hz_timing";
+    public static final String KEY_SF_60HZ_DUR = "sf_60hz_duration";
+    public static final String KEY_SF_60HZ_CPU = "sf_60hz_cpupolicy";
+    public static final String KEY_SF_LATCH = "sf_latch_unsignaled";
     public static final String KEY_SF_90HZ_TIMING = "sf_90hz_timing";
     public static final String KEY_SLEEP_NOTIF = "sleep_notif_fix";
     public static final String KEY_SOFT_REBOOT_KEEP = "soft_reboot_keep";
-    public static final String KEY_MAX_CACHED = "max_cached_processes";
-    public static final List<Integer> VALID_MAX_CACHED = Collections.unmodifiableList(Arrays.asList(0, 16, 24, 32, 48, 64));
-
-    public static final String BLOAT_FCNT_AI = "fcnt_ai";
-    public static final String BLOAT_MOTO_DESKTOP = "moto_desktop";
-    public static final String BLOAT_SIMPLE_HOME = "simple_home";
-    public static final String BLOAT_MOTO_LAUNCHER = "moto_launcher";
-    public static final String BLOAT_MOTOCARE = "motocare";
-    public static final String BLOAT_META_AURA = "meta_aura";
-    public static final String BLOAT_FCNT_COMMUNITY = "fcnt_community";
-    public static final String BLOAT_FCNT_MEMCLEAN = "fcnt_memclean";
-    public static final String BLOAT_FCNT_WIDGETS = "fcnt_widgets";
-    public static final String BLOAT_FCNT_HEALTH = "fcnt_health";
-    public static final String BLOAT_FCNT_GAME = "fcnt_game";
-    public static final String BLOAT_TELEMETRY_DIAG = "telemetry_diag";
-    public static final String BLOAT_WELLBEING = "wellbeing";
 
     private static final String MOD_DIR = "/data/adb/modules/m08_smooth_tune";
     private static final String CONF_DIR = "/data/adb/m08_smooth_tune";
     private static final String CONF_FILE = CONF_DIR + "/config.conf";
 
+    private static final String AOSP_IDLE_CONST =
+            "light_after_inactive_to=180000,light_idle_to=300000,light_max_idle_to=900000,"
+                    + "inactive_to=1800000,sensing_to=240000,locating_to=30000,motion_inactive_to=600000,"
+                    + "idle_after_inactive_to=1800000,idle_pending_to=300000,max_idle_pending_to=600000,"
+                    + "idle_to=3600000,max_idle_to=21600000,min_time_to_alarm=3600000";
+
     private static final Pattern PATTERN_ART_CANCEL = Pattern.compile("pm art cancel ([A-Za-z0-9-]+)");
     private static final Pattern PATTERN_COMPILE_PKG = Pattern.compile("^\\[([a-zA-Z0-9._-]+)]$");
     private static final Pattern PATTERN_LOGCAT_PKG = Pattern.compile("\\[packageName\\s*=\\s*([^\\]]+)\\]");
     private static final Pattern PATTERN_LOGCAT_STATUS = Pattern.compile("status=([A-Z_]+)");
+
+    /**
+     * 画面上の配置セクション。
+     */
+    public enum FeatureSection {
+        CPU,
+        MEMORY,
+        EXTRA
+    }
 
     /**
      * 個別チューニング項目の定義。
@@ -63,44 +77,40 @@ public final class TunerRepository {
         public final String key;
         public final int titleRes;
         public final int descRes;
-        public final boolean coreSection;
+        public final FeatureSection section;
         public final boolean requiresSoftReboot;
 
-        public FeatureSpec(String key, int titleRes, int descRes, boolean coreSection, boolean requiresSoftReboot) {
+        public FeatureSpec(String key, int titleRes, int descRes, FeatureSection section, boolean requiresSoftReboot) {
             this.key = key;
             this.titleRes = titleRes;
             this.descRes = descRes;
-            this.coreSection = coreSection;
+            this.section = section;
             this.requiresSoftReboot = requiresSoftReboot;
         }
     }
 
     /**
-     * 常駐ブロートウェアグループの定義。
+     * 常駐ブロートウェア単一パッケージの定義（1 パッケージ = 1 スイッチ）。
      */
-    public static final class BloatGroupSpec {
-        public final String id;
+    public static final class BloatPackageSpec {
+        public final String packageName;
         public final int titleRes;
-        public final int descRes;
-        public final List<String> packages;
 
-        public BloatGroupSpec(String id, int titleRes, int descRes, List<String> packages) {
-            this.id = id;
+        public BloatPackageSpec(String packageName, int titleRes) {
+            this.packageName = packageName;
             this.titleRes = titleRes;
-            this.descRes = descRes;
-            this.packages = packages;
         }
     }
 
     /**
-     * 常駐ブロートウェアグループの実機状態。
+     * 常駐パッケージの実機状態。
      */
-    public static final class BloatGroupState {
+    public static final class BloatPackageState {
         public final boolean installed;
         public final boolean disabled;
         public final boolean lockedDefaultHome;
 
-        public BloatGroupState(boolean installed, boolean disabled, boolean lockedDefaultHome) {
+        public BloatPackageState(boolean installed, boolean disabled, boolean lockedDefaultHome) {
             this.installed = installed;
             this.disabled = disabled;
             this.lockedDefaultHome = lockedDefaultHome;
@@ -273,135 +283,76 @@ public final class TunerRepository {
         public String defaultHomePackage = "";
         public String lastLog = "";
         public final Map<String, Boolean> featureEnabled = new LinkedHashMap<>();
-        public final Map<String, BloatGroupState> bloatStates = new LinkedHashMap<>();
+        public final Map<String, BloatPackageState> bloatStates = new LinkedHashMap<>();
     }
 
     public static final List<FeatureSpec> FEATURES = Collections.unmodifiableList(Arrays.asList(
-            // 既存最適化（v1 系からの基本パフォーマンス項目）
-            new FeatureSpec(KEY_UCLAMP, R.string.feat_uclamp_title, R.string.feat_uclamp_desc, true, false),
-            new FeatureSpec(KEY_CORE_CTL, R.string.feat_core_ctl_title, R.string.feat_core_ctl_desc, true, false),
-            new FeatureSpec(KEY_VM, R.string.feat_vm_title, R.string.feat_vm_desc, true, false),
-            new FeatureSpec(KEY_MEMORY_DIET, R.string.feat_memory_diet_title, R.string.feat_memory_diet_desc, true, false),
-            new FeatureSpec(KEY_THERMAL, R.string.feat_thermal_title, R.string.feat_thermal_desc, true, false),
-            // 追加軽量化および 60Hz/90Hz 表示最適化・維持
-            new FeatureSpec(KEY_APP_OPT_CPU, R.string.feat_app_opt_cpu_title, R.string.feat_app_opt_cpu_desc, false, true),
-            new FeatureSpec(KEY_APP_OPT_RR, R.string.feat_app_opt_rr_title, R.string.feat_app_opt_rr_desc, false, true),
-            new FeatureSpec(KEY_SF_60HZ_GUARD, R.string.feat_60hz_guard_title, R.string.feat_60hz_guard_desc, false, false),
-            new FeatureSpec(KEY_SF_60HZ_TIMING, R.string.feat_sf_60hz_title, R.string.feat_sf_60hz_desc, false, true),
-            new FeatureSpec(KEY_SF_90HZ_TIMING, R.string.feat_sf_90hz_title, R.string.feat_sf_90hz_desc, false, true),
-            new FeatureSpec(KEY_SLEEP_NOTIF, R.string.feat_sleep_notif_title, R.string.feat_sleep_notif_desc, false, false),
-            new FeatureSpec(KEY_SOFT_REBOOT_KEEP, R.string.feat_soft_reboot_keep_title, R.string.feat_soft_reboot_keep_desc, false, false)
+            // CPU・スケジューラ（5 項目）
+            new FeatureSpec(KEY_UCLAMP_RT, R.string.feat_uclamp_rt_title, R.string.feat_uclamp_rt_desc, FeatureSection.CPU, false),
+            new FeatureSpec(KEY_UCLAMP_TOP, R.string.feat_uclamp_top_title, R.string.feat_uclamp_top_desc, FeatureSection.CPU, false),
+            new FeatureSpec(KEY_UCLAMP_FG, R.string.feat_uclamp_fg_title, R.string.feat_uclamp_fg_desc, FeatureSection.CPU, false),
+            new FeatureSpec(KEY_CORE_BIG, R.string.feat_core_big_title, R.string.feat_core_big_desc, FeatureSection.CPU, false),
+            new FeatureSpec(KEY_CORE_UP, R.string.feat_core_up_title, R.string.feat_core_up_desc, FeatureSection.CPU, false),
+            // メモリ・ZRAM ダイエット（5 項目）
+            new FeatureSpec(KEY_VM_SWAPPINESS, R.string.feat_vm_swappiness_title, R.string.feat_vm_swappiness_desc, FeatureSection.MEMORY, false),
+            new FeatureSpec(KEY_VM_VFS_WM, R.string.feat_vm_vfs_title, R.string.feat_vm_vfs_desc, FeatureSection.MEMORY, false),
+            new FeatureSpec(KEY_ZRAM_PC, R.string.feat_zram_pc_title, R.string.feat_zram_pc_desc, FeatureSection.MEMORY, false),
+            new FeatureSpec(KEY_VM_DIRTY, R.string.feat_vm_dirty_title, R.string.feat_vm_dirty_desc, FeatureSection.MEMORY, false),
+            new FeatureSpec(KEY_APP_FREEZER, R.string.feat_freezer_title, R.string.feat_freezer_desc, FeatureSection.MEMORY, false),
+            // サーマル・app_opt・表示・通知・維持（10 項目）
+            new FeatureSpec(KEY_THERMAL, R.string.feat_thermal_title, R.string.feat_thermal_desc, FeatureSection.EXTRA, false),
+            new FeatureSpec(KEY_APP_OPT_CPU, R.string.feat_app_opt_cpu_title, R.string.feat_app_opt_cpu_desc, FeatureSection.EXTRA, true),
+            new FeatureSpec(KEY_APP_OPT_RR, R.string.feat_app_opt_rr_title, R.string.feat_app_opt_rr_desc, FeatureSection.EXTRA, true),
+            new FeatureSpec(KEY_SF_60HZ_GUARD, R.string.feat_60hz_guard_title, R.string.feat_60hz_guard_desc, FeatureSection.EXTRA, false),
+            new FeatureSpec(KEY_SF_60HZ_DUR, R.string.feat_sf_60hz_dur_title, R.string.feat_sf_60hz_dur_desc, FeatureSection.EXTRA, true),
+            new FeatureSpec(KEY_SF_60HZ_CPU, R.string.feat_sf_60hz_cpu_title, R.string.feat_sf_60hz_cpu_desc, FeatureSection.EXTRA, true),
+            new FeatureSpec(KEY_SF_LATCH, R.string.feat_sf_latch_title, R.string.feat_sf_latch_desc, FeatureSection.EXTRA, true),
+            new FeatureSpec(KEY_SF_90HZ_TIMING, R.string.feat_sf_90hz_title, R.string.feat_sf_90hz_desc, FeatureSection.EXTRA, true),
+            new FeatureSpec(KEY_SLEEP_NOTIF, R.string.feat_sleep_notif_title, R.string.feat_sleep_notif_desc, FeatureSection.EXTRA, false),
+            new FeatureSpec(KEY_SOFT_REBOOT_KEEP, R.string.feat_soft_reboot_keep_title, R.string.feat_soft_reboot_keep_desc, FeatureSection.EXTRA, false)
     ));
 
-    public static final List<BloatGroupSpec> BLOAT_GROUPS = Collections.unmodifiableList(Arrays.asList(
-            new BloatGroupSpec(
-                    BLOAT_FCNT_AI,
-                    R.string.bloat_fcnt_ai_title,
-                    R.string.bloat_fcnt_ai_desc,
-                    Arrays.asList("com.fcnt.aicore", "com.fcnt.createwithai", "com.fcnt.aiservices")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_MOTO_DESKTOP,
-                    R.string.bloat_moto_desktop_title,
-                    R.string.bloat_moto_desktop_desc,
-                    Arrays.asList("com.motorola.mobiledesktop", "com.motorola.mobiledesktop.core")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_SIMPLE_HOME,
-                    R.string.bloat_simple_home_title,
-                    R.string.bloat_simple_home_desc,
-                    Collections.singletonList("com.fujitsu.mobile_phone.fjhome_simple")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_MOTO_LAUNCHER,
-                    R.string.bloat_moto_launcher_title,
-                    R.string.bloat_moto_launcher_desc,
-                    Collections.singletonList("com.motorola.launcher3")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_MOTOCARE,
-                    R.string.bloat_motocare_title,
-                    R.string.bloat_motocare_desc,
-                    Collections.singletonList("com.motorola.motocare")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_META_AURA,
-                    R.string.bloat_meta_aura_title,
-                    R.string.bloat_meta_aura_desc,
-                    Arrays.asList("com.facebook.aura", "com.aura.oobe.motorola")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_FCNT_COMMUNITY,
-                    R.string.bloat_fcnt_community_title,
-                    R.string.bloat_fcnt_community_desc,
-                    Arrays.asList(
-                            "com.fcnt.mobile_phone.rakurakucommunity",
-                            "com.fcnt.mobile_phone.lamembers",
-                            "com.fujitsu.mobile_phone.Recommend",
-                            "com.fujitsu.mobile_phone.Araikata"
-                    )
-            ),
-            new BloatGroupSpec(
-                    BLOAT_FCNT_MEMCLEAN,
-                    R.string.bloat_fcnt_memclean_title,
-                    R.string.bloat_fcnt_memclean_desc,
-                    Collections.singletonList("com.fujitsu.mobile_phone.memoryclean")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_FCNT_WIDGETS,
-                    R.string.bloat_fcnt_widgets_title,
-                    R.string.bloat_fcnt_widgets_desc,
-                    Arrays.asList(
-                            "com.fujitsu.mobile_phone.slideinlauncher",
-                            "com.fujitsu.mobile_phone.NXwidget",
-                            "com.fujitsu.mobile_phone.SimpleClockWidget",
-                            "com.fujitsu.mobile_phone.WeatherWidget"
-                    )
-            ),
-            new BloatGroupSpec(
-                    BLOAT_FCNT_HEALTH,
-                    R.string.bloat_fcnt_health_title,
-                    R.string.bloat_fcnt_health_desc,
-                    Arrays.asList("com.fujitsu.mobile_phone.healthcare", "com.fujitsu.mobile_phone.fjpedometerservice")
-            ),
-            new BloatGroupSpec(
-                    BLOAT_FCNT_GAME,
-                    R.string.bloat_fcnt_game_title,
-                    R.string.bloat_fcnt_game_desc,
-                    Arrays.asList(
-                            "com.fcnt.mobile_phone.gamemode",
-                            "com.fcnt.mobile_phone.gamelauncher",
-                            "com.fcnt.mobile_phone.gamegallery"
-                    )
-            ),
-            new BloatGroupSpec(
-                    BLOAT_TELEMETRY_DIAG,
-                    R.string.bloat_telemetry_diag_title,
-                    R.string.bloat_telemetry_diag_desc,
-                    Arrays.asList(
-                            "com.motorola.android.nativedropboxagent",
-                            "com.motorola.bug2go",
-                            "com.fcnt.mobile_phone.collectdevicelog",
-                            "com.google.android.partnersetup"
-                    )
-            ),
-            new BloatGroupSpec(
-                    BLOAT_WELLBEING,
-                    R.string.bloat_wellbeing_title,
-                    R.string.bloat_wellbeing_desc,
-                    Collections.singletonList("com.google.android.apps.wellbeing")
-            )
+    public static final List<BloatPackageSpec> BLOAT_PACKAGES = Collections.unmodifiableList(Arrays.asList(
+            new BloatPackageSpec("com.fcnt.aicore", R.string.pkg_fcnt_aicore),
+            new BloatPackageSpec("com.fcnt.createwithai", R.string.pkg_fcnt_createwithai),
+            new BloatPackageSpec("com.fcnt.aiservices", R.string.pkg_fcnt_aiservices),
+            new BloatPackageSpec("com.motorola.mobiledesktop", R.string.pkg_moto_desktop),
+            new BloatPackageSpec("com.motorola.mobiledesktop.core", R.string.pkg_moto_desktop_core),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.fjhome_simple", R.string.pkg_simple_home),
+            new BloatPackageSpec("com.motorola.launcher3", R.string.pkg_moto_launcher),
+            new BloatPackageSpec("com.facebook.aura", R.string.pkg_meta_aura),
+            new BloatPackageSpec("com.aura.oobe.motorola", R.string.pkg_aura_oobe),
+            new BloatPackageSpec("com.fcnt.mobile_phone.rakurakucommunity", R.string.pkg_rakuraku_comm),
+            new BloatPackageSpec("com.fcnt.mobile_phone.lamembers", R.string.pkg_lamembers),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.Recommend", R.string.pkg_fcnt_recommend),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.Araikata", R.string.pkg_fcnt_araikata),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.memoryclean", R.string.pkg_fcnt_memclean),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.slideinlauncher", R.string.pkg_fcnt_slidein),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.NXwidget", R.string.pkg_fcnt_nxwidget),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.SimpleClockWidget", R.string.pkg_fcnt_clockwidget),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.WeatherWidget", R.string.pkg_fcnt_weatherwidget),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.healthcare", R.string.pkg_fcnt_healthcare),
+            new BloatPackageSpec("com.fujitsu.mobile_phone.fjpedometerservice", R.string.pkg_fcnt_pedometer),
+            new BloatPackageSpec("com.fcnt.mobile_phone.gamemode", R.string.pkg_fcnt_gamemode),
+            new BloatPackageSpec("com.fcnt.mobile_phone.gamelauncher", R.string.pkg_fcnt_gamelauncher),
+            new BloatPackageSpec("com.fcnt.mobile_phone.gamegallery", R.string.pkg_fcnt_gamegallery),
+            new BloatPackageSpec("com.motorola.motocare", R.string.pkg_motocare),
+            new BloatPackageSpec("com.motorola.android.nativedropboxagent", R.string.pkg_moto_dropbox),
+            new BloatPackageSpec("com.motorola.bug2go", R.string.pkg_moto_bug2go),
+            new BloatPackageSpec("com.fcnt.mobile_phone.collectdevicelog", R.string.pkg_fcnt_devicelog),
+            new BloatPackageSpec("com.google.android.partnersetup", R.string.pkg_google_partner),
+            new BloatPackageSpec("com.google.android.apps.wellbeing", R.string.pkg_wellbeing)
     ));
 
     private static final Map<String, FeatureSpec> FEATURE_BY_KEY = new HashMap<>();
-    private static final Map<String, BloatGroupSpec> BLOAT_BY_ID = new HashMap<>();
+    private static final Map<String, BloatPackageSpec> BLOAT_BY_PKG = new HashMap<>();
 
     static {
         for (FeatureSpec spec : FEATURES) {
             FEATURE_BY_KEY.put(spec.key, spec);
         }
-        for (BloatGroupSpec spec : BLOAT_GROUPS) {
-            BLOAT_BY_ID.put(spec.id, spec);
+        for (BloatPackageSpec spec : BLOAT_PACKAGES) {
+            BLOAT_BY_PKG.put(spec.packageName, spec);
         }
     }
 
@@ -459,6 +410,7 @@ public final class TunerRepository {
         boolean appOptMounted = false;
         boolean guardLocked = false;
         boolean maxCachedFromConf = false;
+        Map<String, String> rawConf = new LinkedHashMap<>();
         Map<String, Boolean> installedPackages = new HashMap<>();
         Map<String, Boolean> disabledPackages = new HashMap<>();
         StringBuilder logBuilder = new StringBuilder();
@@ -519,21 +471,7 @@ public final class TunerRepository {
             } else if ("CONF".equals(section)) {
                 int eq = line.indexOf('=');
                 if (eq > 0) {
-                    String k = line.substring(0, eq).trim();
-                    String v = line.substring(eq + 1).trim();
-                    if (FEATURE_BY_KEY.containsKey(k) && ("0".equals(v) || "1".equals(v))) {
-                        snapshot.featureEnabled.put(k, "1".equals(v));
-                    } else if (KEY_MAX_CACHED.equals(k)) {
-                        try {
-                            int parsed = Integer.parseInt(v);
-                            if (VALID_MAX_CACHED.contains(parsed)) {
-                                snapshot.maxCachedProcesses = parsed;
-                                maxCachedFromConf = true;
-                            }
-                        } catch (NumberFormatException ignored) {
-                            // 不正値は既定値を維持する
-                        }
-                    }
+                    rawConf.put(line.substring(0, eq).trim(), line.substring(eq + 1).trim());
                 }
             } else if ("PKGS".equals(section)) {
                 if (line.startsWith("package:")) {
@@ -548,6 +486,31 @@ public final class TunerRepository {
                     logBuilder.append('\n');
                 }
                 logBuilder.append(line);
+            }
+        }
+
+        // 旧バージョンの統合キーを個別キーへ移行適用した上で、明示的な個別キーで上書きする
+        applyLegacyFlag(rawConf, "uclamp_tune", snapshot.featureEnabled, KEY_UCLAMP_RT, KEY_UCLAMP_TOP, KEY_UCLAMP_FG);
+        applyLegacyFlag(rawConf, "core_ctl_tune", snapshot.featureEnabled, KEY_CORE_BIG, KEY_CORE_UP);
+        applyLegacyFlag(rawConf, "vm_tune", snapshot.featureEnabled, KEY_VM_SWAPPINESS, KEY_VM_VFS_WM);
+        applyLegacyFlag(rawConf, "memory_diet", snapshot.featureEnabled, KEY_ZRAM_PC, KEY_VM_DIRTY, KEY_APP_FREEZER);
+        applyLegacyFlag(rawConf, "sf_60hz_timing", snapshot.featureEnabled, KEY_SF_60HZ_DUR, KEY_SF_60HZ_CPU, KEY_SF_LATCH);
+
+        for (Map.Entry<String, String> entry : rawConf.entrySet()) {
+            String k = entry.getKey();
+            String v = entry.getValue();
+            if (FEATURE_BY_KEY.containsKey(k) && ("0".equals(v) || "1".equals(v))) {
+                snapshot.featureEnabled.put(k, "1".equals(v));
+            } else if (KEY_MAX_CACHED.equals(k)) {
+                try {
+                    int parsed = Integer.parseInt(v);
+                    if (VALID_MAX_CACHED.contains(parsed)) {
+                        snapshot.maxCachedProcesses = parsed;
+                        maxCachedFromConf = true;
+                    }
+                } catch (NumberFormatException ignored) {
+                    // 不正値は既定値を維持する
+                }
             }
         }
 
@@ -578,32 +541,34 @@ public final class TunerRepository {
         }
         snapshot.lastLog = logBuilder.toString().trim();
 
-        for (BloatGroupSpec group : BLOAT_GROUPS) {
-            boolean anyInstalled = false;
-            boolean allInstalledDisabled = true;
-            boolean isDefaultHome = false;
-            for (String pkg : group.packages) {
-                if (pkg.equals(snapshot.defaultHomePackage)) {
-                    isDefaultHome = true;
-                }
-                if (Boolean.TRUE.equals(installedPackages.get(pkg))) {
-                    anyInstalled = true;
-                    if (!Boolean.TRUE.equals(disabledPackages.get(pkg))) {
-                        allInstalledDisabled = false;
-                    }
-                }
-            }
-            snapshot.bloatStates.put(
-                    group.id,
-                    new BloatGroupState(anyInstalled, anyInstalled && allInstalledDisabled, isDefaultHome)
-            );
+        for (BloatPackageSpec pkgSpec : BLOAT_PACKAGES) {
+            String pkg = pkgSpec.packageName;
+            boolean installed = Boolean.TRUE.equals(installedPackages.get(pkg));
+            boolean disabled = installed && Boolean.TRUE.equals(disabledPackages.get(pkg));
+            boolean isDefaultHome = pkg.equals(snapshot.defaultHomePackage);
+            snapshot.bloatStates.put(pkg, new BloatPackageState(installed, disabled, isDefaultHome));
         }
 
         return snapshot;
     }
 
+    private static void applyLegacyFlag(
+            Map<String, String> rawConf,
+            String legacyKey,
+            Map<String, Boolean> target,
+            String... newKeys
+    ) {
+        String v = rawConf.get(legacyKey);
+        if ("0".equals(v) || "1".equals(v)) {
+            boolean enabled = "1".equals(v);
+            for (String nk : newKeys) {
+                target.put(nk, enabled);
+            }
+        }
+    }
+
     /**
-     * 個別チューニング項目の ON/OFF を保存し、モジュール apply.sh を即時反映する。
+     * 個別チューニング項目の ON/OFF を保存し、モジュール apply.sh とフォールバックで即時反映する。
      */
     public RootShell.Result setFeatureEnabled(
             String key,
@@ -621,34 +586,108 @@ public final class TunerRepository {
                 .append(" && printf '%s' '").append(confLines).append("' > ").append(CONF_FILE)
                 .append(" && chmod 0644 ").append(CONF_FILE)
                 .append(" && if [ -f ").append(MOD_DIR).append("/apply.sh ]; then sh ").append(MOD_DIR).append("/apply.sh app-toggle; fi");
-        // 旧版モジュール導入中でもスリープ通知の AOSP 標準化切替だけは即時反映する
-        if (KEY_SLEEP_NOTIF.equals(key)) {
-            cmd.append(" && cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true")
-                    .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true")
-                    .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true");
-            if (enabled) {
-                cmd.append("; settings put global device_idle_constants 'light_after_inactive_to=180000,light_idle_to=300000,light_max_idle_to=900000,inactive_to=1800000,sensing_to=240000,locating_to=30000,motion_inactive_to=600000,idle_after_inactive_to=1800000,idle_pending_to=300000,max_idle_pending_to=600000,idle_to=3600000,max_idle_to=21600000,min_time_to_alarm=3600000' </dev/null >/dev/null 2>&1 || true");
-            } else {
-                cmd.append("; settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true");
-            }
-        } else if (KEY_MEMORY_DIET.equals(key)) {
-            if (enabled) {
-                cmd.append("; printf 0 > /proc/sys/vm/page-cluster 2>/dev/null || true")
-                        .append("; printf 5 > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true")
-                        .append("; printf 15 > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
-                        .append("; printf 49152 > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
-                        .append("; printf 10 > /proc/sys/vm/stat_interval 2>/dev/null || true")
-                        .append("; settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true");
-            } else {
-                cmd.append("; printf 3 > /proc/sys/vm/page-cluster 2>/dev/null || true")
-                        .append("; printf 10 > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true")
-                        .append("; printf 20 > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
-                        .append("; printf 24300 > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
-                        .append("; printf 1 > /proc/sys/vm/stat_interval 2>/dev/null || true")
-                        .append("; settings put global cached_apps_freezer device_default </dev/null >/dev/null 2>&1 || true");
-            }
-        }
+
+        // 旧版モジュール導入中でも全個別項目が即時反映されるフォールバック
+        appendDirectFallback(cmd, key, enabled);
         return RootShell.run(cmd.toString(), 30_000L);
+    }
+
+    private static void appendDirectFallback(StringBuilder cmd, String key, boolean enabled) {
+        switch (key) {
+            case KEY_UCLAMP_RT:
+                cmd.append("; printf ").append(enabled ? "384" : "0")
+                        .append(" > /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null || true");
+                break;
+            case KEY_UCLAMP_TOP:
+                cmd.append("; printf ").append(enabled ? "1" : "0")
+                        .append(" > /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "15" : "0")
+                        .append(" > /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null || true");
+                break;
+            case KEY_UCLAMP_FG:
+                cmd.append("; printf ").append(enabled ? "1" : "0")
+                        .append(" > /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "20" : "0")
+                        .append(" > /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null || true");
+                break;
+            case KEY_CORE_BIG:
+                cmd.append("; printf ").append(enabled ? "1" : "0")
+                        .append(" > /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null || true");
+                break;
+            case KEY_CORE_UP:
+                cmd.append("; printf ").append(enabled ? "70" : "100")
+                        .append(" > /sys/devices/system/cpu/cpu4/core_ctl/up_thres 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "70" : "80")
+                        .append(" > /sys/devices/system/cpu/cpu0/core_ctl/up_thres 2>/dev/null || true");
+                break;
+            case KEY_VM_SWAPPINESS:
+                cmd.append("; printf ").append(enabled ? "40" : "100")
+                        .append(" > /proc/sys/vm/swappiness 2>/dev/null || true");
+                break;
+            case KEY_VM_VFS_WM:
+                cmd.append("; printf ").append(enabled ? "60" : "100")
+                        .append(" > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "30" : "95")
+                        .append(" > /proc/sys/vm/watermark_scale_factor 2>/dev/null || true");
+                break;
+            case KEY_ZRAM_PC:
+                cmd.append("; printf ").append(enabled ? "0" : "3")
+                        .append(" > /proc/sys/vm/page-cluster 2>/dev/null || true");
+                break;
+            case KEY_VM_DIRTY:
+                cmd.append("; printf ").append(enabled ? "5" : "10")
+                        .append(" > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "15" : "20")
+                        .append(" > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "49152" : "24300")
+                        .append(" > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
+                        .append("; printf ").append(enabled ? "10" : "1")
+                        .append(" > /proc/sys/vm/stat_interval 2>/dev/null || true");
+                break;
+            case KEY_APP_FREEZER:
+                cmd.append("; settings put global cached_apps_freezer ")
+                        .append(enabled ? "enabled" : "device_default")
+                        .append(" </dev/null >/dev/null 2>&1 || true");
+                break;
+            case KEY_SF_60HZ_DUR:
+                String dur60 = enabled ? "15600000" : "23600000";
+                appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.late.60", dur60);
+                appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.early.60", dur60);
+                appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.earlyGl.60", dur60);
+                break;
+            case KEY_SF_60HZ_CPU:
+                appendResetProp(cmd, "vendor.debug.sf.cpupolicy.min_60_mml", enabled ? "180" : "88");
+                appendResetProp(cmd, "vendor.debug.sf.cpupolicy.min_60", enabled ? "160" : "88");
+                break;
+            case KEY_SF_LATCH:
+                appendResetProp(cmd, "debug.sf.latch_unsignaled", enabled ? "1" : "0");
+                break;
+            case KEY_SF_90HZ_TIMING:
+                String dur90 = enabled ? "13100000" : "19200000";
+                appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.late.90", dur90);
+                appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.early.90", dur90);
+                appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.earlyGl.90", dur90);
+                break;
+            case KEY_SLEEP_NOTIF:
+                cmd.append("; cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true")
+                        .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true")
+                        .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true");
+                if (enabled) {
+                    cmd.append("; settings put global device_idle_constants '").append(AOSP_IDLE_CONST)
+                            .append("' </dev/null >/dev/null 2>&1 || true");
+                } else {
+                    cmd.append("; settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true");
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    private static void appendResetProp(StringBuilder cmd, String prop, String val) {
+        cmd.append("; /data/adb/ksu/bin/resetprop -n ").append(prop).append(' ').append(val)
+                .append(" 2>/dev/null || /data/adb/ksud resetprop ").append(prop).append(' ').append(val)
+                .append(" 2>/dev/null || true");
     }
 
     /**
@@ -714,40 +753,26 @@ public final class TunerRepository {
     }
 
     /**
-     * 常駐ブロートウェアグループを全既存ユーザー向けに一括無効化／有効化する。
+     * 指定の単一パッケージを全既存ユーザー向けに無効化／有効化する（使用中デフォルトホームは保護）。
      */
-    public RootShell.Result setBloatGroupDisabled(String groupId, boolean disable) {
-        BloatGroupSpec group = BLOAT_BY_ID.get(groupId);
-        if (group == null) {
-            return new RootShell.Result(1, "unknown group", false);
-        }
-
-        StringBuilder pkgList = new StringBuilder();
-        for (int i = 0; i < group.packages.size(); i++) {
-            String pkg = group.packages.get(i);
-            if (!pkg.matches("[a-zA-Z0-9._]+")) {
-                return new RootShell.Result(1, "invalid package", false);
-            }
-            if (i > 0) {
-                pkgList.append(' ');
-            }
-            pkgList.append(pkg);
+    public RootShell.Result setBloatPackageDisabled(String packageName, boolean disable) {
+        if (!BLOAT_BY_PKG.containsKey(packageName) || !packageName.matches("[a-zA-Z0-9._]+")) {
+            return new RootShell.Result(1, "unknown package", false);
         }
 
         String action = disable ? "disable-user" : "enable";
         StringBuilder cmd = new StringBuilder();
         cmd.append("HOME_CMP=$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1); ");
         cmd.append("HOME_PKG=${HOME_CMP%%/*}; ");
+        if (disable) {
+            cmd.append("if [ \"").append(packageName).append("\" = \"$HOME_PKG\" ]; then echo BLOCKED_HOME; exit 2; fi; ");
+        }
         cmd.append("USERS=$(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\\([0-9][0-9]*\\):.*/\\1/p'); ");
         cmd.append("[ -z \"$USERS\" ] && USERS=0; ");
-        cmd.append("for p in ").append(pkgList).append("; do ");
-        if (disable) {
-            cmd.append("if [ \"$p\" = \"$HOME_PKG\" ]; then echo BLOCKED_HOME; exit 2; fi; ");
-        }
         cmd.append("for u in $USERS; do ");
-        cmd.append("if pm path --user \"$u\" \"$p\" >/dev/null 2>&1; then ");
-        cmd.append("pm ").append(action).append(" --user \"$u\" \"$p\" >/dev/null 2>&1 || true; ");
-        cmd.append("fi; done; done");
+        cmd.append("if pm path --user \"$u\" ").append(packageName).append(" >/dev/null 2>&1; then ");
+        cmd.append("pm ").append(action).append(" --user \"$u\" ").append(packageName).append(" >/dev/null 2>&1 || true; ");
+        cmd.append("fi; done");
 
         return RootShell.run(cmd.toString(), 25_000L);
     }
@@ -791,8 +816,6 @@ public final class TunerRepository {
 
     /**
      * リアルタイム進捗を通知しながら ART 事前最適化を実行する。
-     *
-     * @param fullSpeedProfile false の場合は公式 bg-dexopt-job（並列・推奨）、true の場合は全アプリ speed-profile。
      */
     public ArtRunResult runArtOptimization(
             boolean fullSpeedProfile,
@@ -916,7 +939,6 @@ public final class TunerRepository {
                         }
                     }
                 } else {
-                    // bg-dexopt-job の ArtService 出力からパッケージ単位の進捗を集計する
                     Matcher pkgMatcher = PATTERN_LOGCAT_PKG.matcher(line);
                     if (pkgMatcher.find()) {
                         String pkg = pkgMatcher.group(1).trim();

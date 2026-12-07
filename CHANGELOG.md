@@ -1,5 +1,16 @@
 # Changelog
 
+## v2.3.0 (2026-12-07)
+
+- **すべてのシステムチューニング項目と常駐アプリを 1 つずつ完全個別 ON/OFF 化しました**
+  - **システムチューニング（全 20 個別スイッチ＋キャッシュプロセス上限 6 段階チップ）**：
+    - **CPU・スケジューラ（5 項目）**：`uclamp_rt_tune` / `uclamp_top_app_tune` / `uclamp_fg_tune` / `core_ctl_big_unisolate` / `core_ctl_up_thres`
+    - **メモリ・ZRAM ダイエット（5 項目＋上限 6 段階＋整理ボタン）**：`vm_swappiness` / `vm_vfs_watermark` / `zram_page_cluster` / `vm_dirty_tune` / `app_freezer_tune` ＋ `max_cached_processes`（`16/24/32/48/64/標準(80)`）
+    - **サーマル・app_opt・表示・通知・維持（10 項目）**：`thermal_cap_relax` / `app_opt_cpu_unlock` / `app_opt_rr_unlock` / `sf_60hz_guard` / `sf_60hz_duration` / `sf_60hz_cpupolicy` / `sf_latch_unsignaled` / `sf_90hz_timing` / `sleep_notif_fix` / `soft_reboot_keep`
+    - 旧バージョン（`v2.0.x`〜`v2.2.x`）の統合キーからの設定移行も自動対応
+  - **常駐ブロートウェア個別管理（全 29 パッケージを 1 パッケージ = 1 スイッチ化）**：
+    - グループまとめを廃止し、FCNT AI・Moto PC 連携・Meta Aura・FCNT 会員・ウィジェット・ヘルスケア・ゲーム系・診断／ログ・Wellbeing の全 29 パッケージを 1 つずつ個別に無効化／復元可能にしました（使用中ホームは自動保護、KamiFG・通話・FeliCa は対象外）
+
 ## v2.2.1 (2026-12-07)
 
 - **キャッシュプロセス上限をアプリから自由に選択できるようにしました**（`max_cached_processes`）

@@ -3,7 +3,7 @@
     <string name="app_name">M08 Smoothness Tuner</string>
     <string name="brand">arrows Alpha (M08)</string>
     <string name="headline">Smoothness Tuner</string>
-    <string name="intro">既存および追加の軽量化・60Hz/90Hz 最適化・ART 最適化・常駐アプリ管理を項目ごとに個別 ON/OFF できます。</string>
+    <string name="intro">CPU・メモリ・サーマル・60Hz/90Hz 表示・通知・ART 最適化・常駐アプリ（29 パッケージ）まで、すべての項目を 1 つずつ個別 ON/OFF できます。</string>
 
     <string name="status_label">現在の状態</string>
     <string name="status_loading_title">端末状態を確認中…</string>
@@ -19,11 +19,13 @@
     <string name="status_busy_applying">設定を適用中…</string>
     <string name="status_busy_bloat">常駐アプリの状態を変更中…</string>
     <string name="status_busy_art">ART 事前最適化を実行中…</string>
+    <string name="status_busy_trim">不要なキャッシュプロセスを整理中…</string>
 
     <string name="btn_refresh">更新</string>
     <string name="btn_reapply">今すぐ再適用</string>
     <string name="btn_soft_reboot">ソフトリブート</string>
     <string name="btn_soft_reboot_short">再起動</string>
+    <string name="btn_trim_memory">キャッシュプロセスを今すぐ整理</string>
 
     <string name="soft_reboot_notice_title">ソフトリブートで反映される項目を変更しました</string>
     <string name="soft_reboot_notice_msg">app_opt や SurfaceFlinger タイミングの変更はソフトリブート後に有効になります（root と設定は維持されます）。</string>
@@ -41,20 +43,43 @@
     <string name="version_format">v%1$s</string>
     <string name="module_disabled_format">%1$s (%2$s)</string>
 
-    <string name="section_core_title">基本パフォーマンス最適化（既存機能）</string>
-    <string name="section_core_desc">v1 系からの基本最適化を項目ごとに個別に ON/OFF できます。OFF にすると即座に標準値へ戻ります。</string>
+    <!-- セクション 1: CPU・スケジューラ -->
+    <string name="section_cpu_title">CPU・スケジューラ最適化（5 項目）</string>
+    <string name="section_cpu_desc">uclamp と core_ctl の各設定を個別に ON/OFF できます。OFF にすると即座に標準値へ戻ります。</string>
 
-    <string name="feat_uclamp_title">uclamp 最適化</string>
-    <string name="feat_uclamp_desc">RT / top-app / foreground の描画スレッド優先度を適正化し、画面操作の引っかかりを軽減します。</string>
+    <string name="feat_uclamp_rt_title">RT スレッド uclamp 最適化</string>
+    <string name="feat_uclamp_rt_desc">sched_util_clamp_min_rt_default=384（標準 0）で SurfaceFlinger や入力応答の立ち上がり遅延を抑えます。</string>
 
-    <string name="feat_core_ctl_title">Big / Medium コア移行性改善</string>
-    <string name="feat_core_ctl_desc" formatted="false">Big コア（cpu7）の隔離を解除し、負荷上昇時のコア移行しきい値を 70% へ下げて応答性を高めます。</string>
+    <string name="feat_uclamp_top_title">top-app uclamp 最適化</string>
+    <string name="feat_uclamp_top_desc">操作中アプリに latency_sensitive=1 / min=15（標準 0）を設定し、スクロール時の引っかかりを減らします。</string>
 
-    <string name="feat_vm_title">メモリ・ZRAM スワップ適正化</string>
-    <string name="feat_vm_desc">RAM 12GB 向けに swappiness=40 / vfs=60 / watermark=30 へ調整し、不要なスワップとページフォルトを抑えます。</string>
+    <string name="feat_uclamp_fg_title">foreground (SystemUI) uclamp 最適化</string>
+    <string name="feat_uclamp_fg_desc">通知シェードや画面遷移を担う foreground に latency_sensitive=1 / min=20（標準 0）を設定します。</string>
 
-    <string name="feat_memory_diet_title">メモリダイエット強化</string>
-    <string name="feat_memory_diet_desc">ZRAM 先読み停止（page-cluster=0）・ダーティキャッシュ適正化・Freezer 有効化で無駄な RAM と ZRAM 消費を抑えます。</string>
+    <string name="feat_core_big_title">Big コア（cpu7）隔離解除</string>
+    <string name="feat_core_big_desc">cpu7/core_ctl/min_cpus=1（標準 0）により、Big コアがアイドル時に隔離されて復帰遅延するのを防ぎます。</string>
+
+    <string name="feat_core_up_title">コア移行しきい値改善（up_thres）</string>
+    <string name="feat_core_up_desc" formatted="false">cpu0 / cpu4 の up_thres を 70%（標準 80% / 100%）へ下げ、負荷上昇時に上位コアへ素早く移行させます。</string>
+
+    <!-- セクション 2: メモリ・ZRAM ダイエット -->
+    <string name="section_memory_title">メモリ・ZRAM ダイエット（5 項目＋上限選択）</string>
+    <string name="section_memory_desc">RAM 12GB 向けの VM・ZRAM・Freezer・キャッシュ上限をすべて個別に調整できます。</string>
+
+    <string name="feat_vm_swappiness_title">ZRAM スワップ傾向適正化（swappiness）</string>
+    <string name="feat_vm_swappiness_desc">vm.swappiness=40（標準 100）により、空き RAM があるのに過剰にスワップアウトするのを抑えます。</string>
+
+    <string name="feat_vm_vfs_title">VFS キャッシュ＆ウォーターマーク適正化</string>
+    <string name="feat_vm_vfs_desc">vfs_cache_pressure=60 / watermark_scale_factor=30（標準 100 / 95）でページフォルトと回収負荷を抑えます。</string>
+
+    <string name="feat_zram_pc_title">ZRAM 先読み停止（page-cluster=0）</string>
+    <string name="feat_zram_pc_desc">vm.page-cluster=0（標準 3）により、ZRAM ランダム読み込み時の不要な 8 ページ先読みと展開負荷を無くします。</string>
+
+    <string name="feat_vm_dirty_title">ダーティキャッシュ＆空きバッファ適正化</string>
+    <string name="feat_vm_dirty_desc">dirty=5/15・extra_free_kbytes=48MB・stat_interval=10 で I/O スパイクと直接メモリ回収のカクつきを抑えます。</string>
+
+    <string name="feat_freezer_title">キャッシュアプリ Freezer 有効化</string>
+    <string name="feat_freezer_desc">cached_apps_freezer=enabled（標準 device_default）で裏に回ったキャッシュアプリの CPU 消費を凍結します。</string>
 
     <string name="max_cached_title">キャッシュプロセス上限</string>
     <string name="max_cached_title_live">キャッシュプロセス上限（現在: %1$s）</string>
@@ -66,18 +91,15 @@
     <string name="max_cached_chip_64">64</string>
     <string name="max_cached_chip_default">標準 (80)</string>
 
-    <string name="btn_trim_memory">キャッシュプロセスを今すぐ整理</string>
-    <string name="status_busy_trim">不要なキャッシュプロセスを整理中…</string>
-    <string name="toast_trim_done">メモリを整理しました（%1$s）</string>
+    <!-- セクション 3: サーマル・表示・通知・維持 -->
+    <string name="section_extra_title">サーマル・app_opt・表示・通知・維持（10 項目）</string>
+    <string name="section_extra_desc">サーマル緩和、app_opt 制限解除、60Hz/90Hz 描画最適化、AOSP 通知 Doze、ソフトリブート維持を個別に切り替えられます。</string>
 
     <string name="feat_thermal_title">常温 CPU サーマルキャップ緩和</string>
-    <string name="feat_thermal_desc">10℃ / 36℃ の過剰な常温制限のみを緩和します。HW 保護・Tj 85℃・42℃以上の段階制御と充電保護は完全維持します。</string>
-
-    <string name="section_extra_title">追加軽量化・60Hz / 90Hz 表示最適化</string>
-    <string name="section_extra_desc">app_opt 制限解除、60Hz 動画コマ落ち対策、90Hz 描画期限、ソフトリブート維持を個別に切り替えられます。</string>
+    <string name="feat_thermal_desc">thermal.conf の常温 10℃/36℃ 制限のみ緩和（HW 保護・Tj 85℃・42℃以上の段階制御・充電保護は完全維持）。</string>
 
     <string name="feat_app_opt_cpu_title">常温アプリ CPU キャップ解除</string>
-    <string name="feat_app_opt_cpu_desc">app_opt_config-fuji.xml の常温 2.3/2.4GHz 制限を解除します（45℃以上の高温制限は維持）。※ソフトリブート後に反映</string>
+    <string name="feat_app_opt_cpu_desc">app_opt_config-fuji.xml の常温 2.3/2.4GHz 制限を解除（45℃以上の高温制限は維持）。※ソフトリブート後に反映</string>
 
     <string name="feat_app_opt_rr_title">通常アプリ 90Hz 制限解除</string>
     <string name="feat_app_opt_rr_desc">一般アプリの 90Hz 上限を 120Hz 化し、120Hz⇄90Hz の不要な切替カクつきを抑えます。※ソフトリブート後に反映</string>
@@ -85,18 +107,25 @@
     <string name="feat_60hz_guard_title">60Hz 動画 1Hz 誤切替ガード</string>
     <string name="feat_60hz_guard_desc">60Hz 設定時のみ min_refresh_rate=60.0 を自動同期し、YouTube 1080p60 等のコマ落ちを防ぎます。</string>
 
-    <string name="feat_sf_60hz_title">60Hz SurfaceFlinger 最適化</string>
-    <string name="feat_sf_60hz_desc">60Hz 描画期限を 23.6ms→15.6ms へ短縮し、動画経路の uclamp 下限と latch_unsignaled を最適化します。※ソフトリブート後に反映</string>
+    <string name="feat_sf_60hz_dur_title">60Hz SF 描画期限短縮</string>
+    <string name="feat_sf_60hz_dur_desc">60Hz 描画期限（dynamic_duration.*.60）を 23.6ms→15.6ms へ短縮します。※ソフトリブート後に反映</string>
 
-    <string name="feat_sf_90hz_title">90Hz SurfaceFlinger 最適化</string>
-    <string name="feat_sf_90hz_desc">90Hz 描画期限を 19.2ms→13.1ms（MediaTek 標準値）へ戻し、描画遅延を軽減します。※ソフトリブート後に反映</string>
+    <string name="feat_sf_60hz_cpu_title">60Hz 動画経路 uclamp 引き上げ</string>
+    <string name="feat_sf_60hz_cpu_desc">min_60_mml=180 / min_60=160（標準 88）で 60Hz 動画合成時のフレーム落ちを抑えます。※ソフトリブート後に反映</string>
+
+    <string name="feat_sf_latch_title">SurfaceFlinger latch_unsignaled 有効化</string>
+    <string name="feat_sf_latch_desc">debug.sf.latch_unsignaled=1（標準 0）で軽微な描画遅延フレームのドロップを抑えます。※ソフトリブート後に反映</string>
+
+    <string name="feat_sf_90hz_title">90Hz SF 描画期限短縮</string>
+    <string name="feat_sf_90hz_desc">90Hz 描画期限（dynamic_duration.*.90）を 19.2ms→13.1ms（MediaTek 標準値）へ戻します。※ソフトリブート後に反映</string>
 
     <string name="feat_sleep_notif_title">スリープ中通知の AOSP 標準化</string>
-    <string name="feat_sleep_notif_desc">M08 独自の 60 秒即 Deep Doze を AOSP 標準タイマー（静止約 64 分後・Light 最大 15 分）へ正常化し、省電力を保ったまま通知遅延を防ぎます。</string>
+    <string name="feat_sleep_notif_desc">M08 独自の 60 秒即 Deep Doze を AOSP 標準タイマー（静止約 64 分後・Light 最大 15 分）へ正常化します。</string>
 
     <string name="feat_soft_reboot_keep_title">ソフトリブート後の自動維持</string>
     <string name="feat_soft_reboot_keep_desc">超軽量ウォッチドッグでソフトリブート後も設定を維持します（フルリブート時は必ず解除されます）。</string>
 
+    <!-- セクション 4: ART 事前最適化 -->
     <string name="section_art_title">ART 事前最適化</string>
     <string name="section_art_desc">未コンパイル（verify）のアプリをネイティブコードへ事前最適化し、アプリ起動とスクロールの引っかかりを減らします。</string>
     <string name="art_stats_loading">ART コンパイル状態を集計中…</string>
@@ -119,51 +148,44 @@
     <string name="art_done_format">ART 最適化が完了しました（%1$d 秒 / 最適化: %2$d 件・スキップ: %3$d 件 / 最適化済み総数: %4$d → %5$d 件）</string>
     <string name="art_failed_format">ART 最適化がエラーで終了しました: %1$s</string>
 
-    <string name="section_bloat_title">常駐ブロートウェア個別管理</string>
-    <string name="section_bloat_desc">ON にすると対象グループを無効化してメモリと CPU を節約します。OFF でいつでも元の有効状態へ戻せます（KamiFG は対象外・使用中ホームは自動保護）。</string>
+    <!-- セクション 5: 常駐アプリ個別管理（全 29 パッケージ個別 ON/OFF） -->
+    <string name="section_bloat_title">常駐アプリ個別管理（全 29 パッケージ）</string>
+    <string name="section_bloat_desc">ON で対象パッケージを無効化、OFF でいつでも復元できます。1 パッケージずつ個別に制御できます（通話・FeliCa・KamiFG は対象外・使用中ホームは自動保護）。</string>
 
-    <string name="bloat_fcnt_ai_title">FCNT AI 関連を無効化</string>
-    <string name="bloat_fcnt_ai_desc">com.fcnt.aicore / createwithai / aiservices（常駐メモリ約 630MB 削減目安）</string>
-
-    <string name="bloat_moto_desktop_title">Moto PC 連携 / Smart Connect を無効化</string>
-    <string name="bloat_moto_desktop_desc">com.motorola.mobiledesktop / .core（常駐メモリ約 440MB 削減目安）</string>
-
-    <string name="bloat_simple_home_title">シンプルホームを無効化</string>
-    <string name="bloat_simple_home_desc">com.fujitsu.mobile_phone.fjhome_simple（常駐メモリ約 107MB 削減目安）</string>
-
-    <string name="bloat_moto_launcher_title">Moto Launcher を無効化</string>
-    <string name="bloat_moto_launcher_desc">com.motorola.launcher3（常駐メモリ約 116MB 削減目安）</string>
-
-    <string name="bloat_motocare_title">MotoCare テレメトリを無効化</string>
-    <string name="bloat_motocare_desc">com.motorola.motocare（常駐メモリ約 117MB 削減目安）</string>
-
-    <string name="bloat_meta_aura_title">Meta / Aura 事前導入広告を無効化</string>
-    <string name="bloat_meta_aura_desc">com.facebook.aura / aura.oobe.motorola（実測約 89MB PSS 削減）</string>
-
-    <string name="bloat_fcnt_community_title">FCNT 会員・コミュニティ・おすすめを無効化</string>
-    <string name="bloat_fcnt_community_desc">らくらくコミュニティ / La Member\'s / おすすめ（常駐メモリ約 250MB 削減目安）</string>
-
-    <string name="bloat_fcnt_memclean_title">FCNT メモリクリーンを無効化</string>
-    <string name="bloat_fcnt_memclean_desc">com.fujitsu.mobile_phone.memoryclean（常駐メモリ約 99MB 削減目安）</string>
-
-    <string name="bloat_fcnt_widgets_title">FCNT サイドバー・ウィジェットを無効化</string>
-    <string name="bloat_fcnt_widgets_desc">スライドインランチャー / NX・時計・天気ウィジェット（常駐メモリ約 336MB 削減目安）</string>
-
-    <string name="bloat_fcnt_health_title">FCNT ヘルスケア・歩数計を無効化</string>
-    <string name="bloat_fcnt_health_desc">healthcare / fjpedometerservice（常駐メモリ約 155MB 削減目安・歩数計不要な場合）</string>
-
-    <string name="bloat_fcnt_game_title">FCNT ゲームモード・ゲーム系を無効化</string>
-    <string name="bloat_fcnt_game_desc">gamemode / gamelauncher / gamegallery（常駐メモリ約 126MB 削減目安）</string>
-
-    <string name="bloat_telemetry_diag_title">診断・ログ収集・パートナー設定を無効化</string>
-    <string name="bloat_telemetry_diag_desc">nativedropboxagent / bug2go / collectdevicelog / partnersetup（常駐約 314MB 削減目安）</string>
-
-    <string name="bloat_wellbeing_title">Digital Wellbeing を無効化</string>
-    <string name="bloat_wellbeing_desc">com.google.android.apps.wellbeing（利用時間監視の常駐を停止）</string>
+    <string name="pkg_fcnt_aicore">FCNT AI Core を無効化</string>
+    <string name="pkg_fcnt_createwithai">FCNT Create with AI を無効化</string>
+    <string name="pkg_fcnt_aiservices">FCNT AI Services を無効化</string>
+    <string name="pkg_moto_desktop">Moto PC 連携 (Smart Connect) を無効化</string>
+    <string name="pkg_moto_desktop_core">Moto PC 連携 Core を無効化</string>
+    <string name="pkg_simple_home">シンプルホームを無効化</string>
+    <string name="pkg_moto_launcher">Moto Launcher を無効化</string>
+    <string name="pkg_meta_aura">Meta Aura (事前導入広告) を無効化</string>
+    <string name="pkg_aura_oobe">Aura OOBE (プロモ導入) を無効化</string>
+    <string name="pkg_rakuraku_comm">らくらくコミュニティを無効化</string>
+    <string name="pkg_lamembers">La Member\'s を無効化</string>
+    <string name="pkg_fcnt_recommend">FCNT おすすめアプリを無効化</string>
+    <string name="pkg_fcnt_araikata">洗い方ガイドを無効化</string>
+    <string name="pkg_fcnt_memclean">FCNT メモリクリーンを無効化</string>
+    <string name="pkg_fcnt_slidein">スライドインランチャーを無効化</string>
+    <string name="pkg_fcnt_nxwidget">NX ウィジェットを無効化</string>
+    <string name="pkg_fcnt_clockwidget">シンプル時計ウィジェットを無効化</string>
+    <string name="pkg_fcnt_weatherwidget">FCNT 天気ウィジェットを無効化</string>
+    <string name="pkg_fcnt_healthcare">FCNT ヘルスケアを無効化</string>
+    <string name="pkg_fcnt_pedometer">FCNT 歩数計サービスを無効化</string>
+    <string name="pkg_fcnt_gamemode">FCNT ゲームモードを無効化</string>
+    <string name="pkg_fcnt_gamelauncher">FCNT ゲームランチャーを無効化</string>
+    <string name="pkg_fcnt_gamegallery">FCNT ゲームギャラリーを無効化</string>
+    <string name="pkg_motocare">MotoCare テレメトリを無効化</string>
+    <string name="pkg_moto_dropbox">Moto Native Dropbox Agent を無効化</string>
+    <string name="pkg_moto_bug2go">Moto Bug2Go (バグ報告) を無効化</string>
+    <string name="pkg_fcnt_devicelog">FCNT 端末ログ収集を無効化</string>
+    <string name="pkg_google_partner">Google Partner Setup を無効化</string>
+    <string name="pkg_wellbeing">Digital Wellbeing を無効化</string>
 
     <string name="bloat_locked_default_home">現在のデフォルトホームのため保護中（無効化不可）</string>
     <string name="bloat_not_installed">この端末には未インストールです</string>
 
+    <!-- セクション 6: ログ & ダイアログ -->
     <string name="section_log_title">実行ログ</string>
     <string name="log_empty">まだログがありません。</string>
 
@@ -175,6 +197,7 @@
     <string name="dialog_run">実行</string>
 
     <string name="toast_applied">設定を反映しました</string>
+    <string name="toast_trim_done">メモリを整理しました（%1$s）</string>
     <string name="toast_bloat_updated">常駐アプリの状態を更新しました</string>
     <string name="toast_bloat_blocked_home">使用中のデフォルトホームは無効化できません</string>
     <string name="toast_action_failed">操作に失敗しました: %1$s</string>

@@ -191,12 +191,20 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void buildFeatureRows() {
-        LinearLayout coreContainer = findViewById(R.id.coreFeatureContainer);
+        LinearLayout cpuContainer = findViewById(R.id.cpuFeatureContainer);
+        LinearLayout memoryContainer = findViewById(R.id.memoryFeatureContainer);
         LinearLayout extraContainer = findViewById(R.id.extraFeatureContainer);
         LayoutInflater inflater = LayoutInflater.from(this);
 
         for (TunerRepository.FeatureSpec spec : TunerRepository.FEATURES) {
-            LinearLayout parent = spec.coreSection ? coreContainer : extraContainer;
+            LinearLayout parent;
+            if (spec.section == TunerRepository.FeatureSection.CPU) {
+                parent = cpuContainer;
+            } else if (spec.section == TunerRepository.FeatureSection.MEMORY) {
+                parent = memoryContainer;
+            } else {
+                parent = extraContainer;
+            }
             View rowView = inflater.inflate(R.layout.item_toggle_row, parent, false);
             RowHolder holder = new RowHolder(rowView);
             holder.title.setText(spec.titleRes);
@@ -220,11 +228,11 @@ public final class MainActivity extends AppCompatActivity {
         LinearLayout bloatContainer = findViewById(R.id.bloatContainer);
         LayoutInflater inflater = LayoutInflater.from(this);
 
-        for (TunerRepository.BloatGroupSpec spec : TunerRepository.BLOAT_GROUPS) {
+        for (TunerRepository.BloatPackageSpec spec : TunerRepository.BLOAT_PACKAGES) {
             View rowView = inflater.inflate(R.layout.item_toggle_row, bloatContainer, false);
             RowHolder holder = new RowHolder(rowView);
             holder.title.setText(spec.titleRes);
-            holder.desc.setText(spec.descRes);
+            holder.desc.setText(spec.packageName);
             holder.toggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 if (!suppressSwitchEvents) {
                     onBloatToggled(spec, isChecked);
@@ -236,7 +244,7 @@ public final class MainActivity extends AppCompatActivity {
                 }
             });
             bloatContainer.addView(rowView);
-            bloatRows.put(spec.id, holder);
+            bloatRows.put(spec.packageName, holder);
         }
     }
 
@@ -361,14 +369,14 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void onBloatToggled(TunerRepository.BloatGroupSpec spec, boolean disable) {
+    private void onBloatToggled(TunerRepository.BloatPackageSpec spec, boolean disable) {
         if (controlBusy || !latestSnapshot.rootAvailable) {
             renderSnapshot(latestSnapshot);
             return;
         }
         setControlBusy(true, getString(R.string.status_busy_bloat));
         controlExecutor.execute(() -> {
-            RootShell.Result result = repository.setBloatGroupDisabled(spec.id, disable);
+            RootShell.Result result = repository.setBloatPackageDisabled(spec.packageName, disable);
             TunerRepository.Snapshot updated = repository.loadSnapshot();
             runOnUiThread(() -> {
                 latestSnapshot = updated;
@@ -668,9 +676,9 @@ public final class MainActivity extends AppCompatActivity {
                     holder.toggle.setChecked(enabled);
                 }
             }
-            for (TunerRepository.BloatGroupSpec spec : TunerRepository.BLOAT_GROUPS) {
-                RowHolder holder = bloatRows.get(spec.id);
-                TunerRepository.BloatGroupState state = snapshot.bloatStates.get(spec.id);
+            for (TunerRepository.BloatPackageSpec spec : TunerRepository.BLOAT_PACKAGES) {
+                RowHolder holder = bloatRows.get(spec.packageName);
+                TunerRepository.BloatPackageState state = snapshot.bloatStates.get(spec.packageName);
                 if (holder != null) {
                     if (state != null) {
                         holder.toggle.setChecked(state.disabled);
@@ -679,11 +687,11 @@ public final class MainActivity extends AppCompatActivity {
                         } else if (state.lockedDefaultHome) {
                             holder.desc.setText(R.string.bloat_locked_default_home);
                         } else {
-                            holder.desc.setText(spec.descRes);
+                            holder.desc.setText(spec.packageName);
                         }
                     } else {
                         holder.toggle.setChecked(false);
-                        holder.desc.setText(spec.descRes);
+                        holder.desc.setText(spec.packageName);
                     }
                 }
             }
@@ -717,9 +725,9 @@ public final class MainActivity extends AppCompatActivity {
             holder.root.setAlpha(canControlModule ? 1.0f : 0.5f);
         }
 
-        for (TunerRepository.BloatGroupSpec spec : TunerRepository.BLOAT_GROUPS) {
-            RowHolder holder = bloatRows.get(spec.id);
-            TunerRepository.BloatGroupState state = latestSnapshot.bloatStates.get(spec.id);
+        for (TunerRepository.BloatPackageSpec spec : TunerRepository.BLOAT_PACKAGES) {
+            RowHolder holder = bloatRows.get(spec.packageName);
+            TunerRepository.BloatPackageState state = latestSnapshot.bloatStates.get(spec.packageName);
             if (holder != null) {
                 boolean canToggle = !controlBusy && latestSnapshot.rootAvailable
                         && state != null && state.installed && !state.lockedDefaultHome;

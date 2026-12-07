@@ -3,7 +3,7 @@
     <string name="app_name">M08 Smoothness Tuner</string>
     <string name="brand">arrows Alpha (M08)</string>
     <string name="headline">Smoothness Tuner</string>
-    <string name="intro">Individually toggle existing and extra smoothness optimizations, 60Hz/90Hz display tuning, ART pre-optimization, and resident bloatware.</string>
+    <string name="intro">Individually toggle every single CPU, memory, thermal, display, Doze, ART, and resident package setting (20 tunings + 29 packages).</string>
 
     <string name="status_label">Current status</string>
     <string name="status_loading_title">Checking device status…</string>
@@ -13,17 +13,19 @@
     <string name="status_no_root_title">Root access unavailable</string>
     <string name="status_no_root_msg">Grant superuser access in KernelSU Manager, then tap Refresh.</string>
     <string name="status_no_module_title">Module not installed</string>
-    <string name="status_no_module_msg">Install m08_smooth_tune in KernelSU to toggle module features (ART &amp; bloatware tools still work standalone).</string>
+    <string name="status_no_module_msg">Install m08_smooth_tune in KernelSU to toggle module features (ART &amp; package tools still work standalone).</string>
     <string name="status_module_disabled_title">Module is disabled</string>
     <string name="status_module_disabled_msg">Enable m08_smooth_tune in KernelSU Manager and tap Reapply.</string>
     <string name="status_busy_applying">Applying settings…</string>
     <string name="status_busy_bloat">Updating resident app state…</string>
     <string name="status_busy_art">Running ART pre-optimization…</string>
+    <string name="status_busy_trim">Trimming cached background processes…</string>
 
     <string name="btn_refresh">Refresh</string>
     <string name="btn_reapply">Reapply now</string>
     <string name="btn_soft_reboot">Soft reboot</string>
     <string name="btn_soft_reboot_short">Reboot</string>
+    <string name="btn_trim_memory">Trim cached processes now</string>
 
     <string name="soft_reboot_notice_title">Soft reboot needed to apply changes</string>
     <string name="soft_reboot_notice_msg">Changes to app_opt or SurfaceFlinger timing take effect after a soft reboot (root and tuning stay active).</string>
@@ -41,20 +43,43 @@
     <string name="version_format">v%1$s</string>
     <string name="module_disabled_format">%1$s (%2$s)</string>
 
-    <string name="section_core_title">Core Performance Tuning (Existing)</string>
-    <string name="section_core_desc">Toggle each v1 core optimization independently. Turning any switch OFF immediately restores stock values.</string>
+    <!-- Section 1: CPU & Scheduler -->
+    <string name="section_cpu_title">CPU &amp; Scheduler Tuning (5 items)</string>
+    <string name="section_cpu_desc">Independently toggle each uclamp and core_ctl tweak. Turning any switch OFF immediately restores stock values.</string>
 
-    <string name="feat_uclamp_title">uclamp optimization</string>
-    <string name="feat_uclamp_desc">Boosts RT / top-app / foreground UI thread scheduling to cut micro-stutter.</string>
+    <string name="feat_uclamp_rt_title">RT thread uclamp</string>
+    <string name="feat_uclamp_rt_desc">Sets sched_util_clamp_min_rt_default=384 (stock 0) to reduce SurfaceFlinger and input latency.</string>
 
-    <string name="feat_core_ctl_title">Big / Medium core responsiveness</string>
-    <string name="feat_core_ctl_desc" formatted="false">Keeps Big core (cpu7) unisolated and lowers up_thres to 70% for faster migration.</string>
+    <string name="feat_uclamp_top_title">top-app uclamp</string>
+    <string name="feat_uclamp_top_desc">Sets latency_sensitive=1 and min=15 (stock 0) on top-app to cut scroll jank.</string>
 
-    <string name="feat_vm_title">Memory &amp; ZRAM tuning</string>
-    <string name="feat_vm_desc">Sets swappiness=40, vfs_cache_pressure=60, watermark_scale_factor=30 for 12GB RAM.</string>
+    <string name="feat_uclamp_fg_title">foreground (SystemUI) uclamp</string>
+    <string name="feat_uclamp_fg_desc">Sets latency_sensitive=1 and min=20 (stock 0) on foreground for smoother SystemUI transitions.</string>
 
-    <string name="feat_memory_diet_title">Memory diet boost</string>
-    <string name="feat_memory_diet_desc">Sets page-cluster=0, tunes dirty cache ratios, and enables app freezer to cut RAM and ZRAM overhead.</string>
+    <string name="feat_core_big_title">Unisolate Big core (cpu7)</string>
+    <string name="feat_core_big_desc">Sets cpu7/core_ctl/min_cpus=1 (stock 0) to prevent wake-up stalls on the prime core.</string>
+
+    <string name="feat_core_up_title">Core migration thresholds (up_thres)</string>
+    <string name="feat_core_up_desc" formatted="false">Lowers cpu0/cpu4 up_thres to 70% (stock 80% / 100%) for quicker upward migration.</string>
+
+    <!-- Section 2: Memory & ZRAM Diet -->
+    <string name="section_memory_title">Memory &amp; ZRAM Diet (5 items + limit)</string>
+    <string name="section_memory_desc">Fine-tune every VM, ZRAM, freezer, and cached process limit individually for 12GB RAM.</string>
+
+    <string name="feat_vm_swappiness_title">ZRAM swappiness tuning</string>
+    <string name="feat_vm_swappiness_desc">Sets vm.swappiness=40 (stock 100) to avoid premature ZRAM swapping.</string>
+
+    <string name="feat_vm_vfs_title">VFS cache &amp; watermark tuning</string>
+    <string name="feat_vm_vfs_desc">Sets vfs_cache_pressure=60 and watermark_scale_factor=30 (stock 100 / 95) to cut page faults.</string>
+
+    <string name="feat_zram_pc_title">Disable ZRAM readahead (page-cluster=0)</string>
+    <string name="feat_zram_pc_desc">Sets vm.page-cluster=0 (stock 3) to stop wasteful 8-page readahead on random ZRAM reads.</string>
+
+    <string name="feat_vm_dirty_title">Dirty cache &amp; free buffer tuning</string>
+    <string name="feat_vm_dirty_desc">Sets dirty=5/15, extra_free_kbytes=48MB, stat_interval=10 to smooth I/O and direct reclaim.</string>
+
+    <string name="feat_freezer_title">Enable cached apps freezer</string>
+    <string name="feat_freezer_desc" formatted="false">Sets cached_apps_freezer=enabled (stock device_default) to freeze idle cached apps at 0% CPU.</string>
 
     <string name="max_cached_title">Max cached processes</string>
     <string name="max_cached_title_live">Max cached processes (Current: %1$s)</string>
@@ -66,15 +91,12 @@
     <string name="max_cached_chip_64">64</string>
     <string name="max_cached_chip_default">Stock (80)</string>
 
-    <string name="btn_trim_memory">Trim cached processes now</string>
-    <string name="status_busy_trim">Trimming cached background processes…</string>
-    <string name="toast_trim_done">Memory trimmed (%1$s)</string>
+    <!-- Section 3: Thermal, Display, Doze & Persistence -->
+    <string name="section_extra_title">Thermal, app_opt, Display &amp; Doze (10 items)</string>
+    <string name="section_extra_desc">Independently toggle thermal relaxation, app_opt unlocks, 60Hz/90Hz SF props, AOSP Doze, and watchdog.</string>
 
     <string name="feat_thermal_title">Room-temp CPU cap relaxation</string>
-    <string name="feat_thermal_desc">Relaxes only aggressive 10°C / 36°C caps. Hardware protection, Tj 85°C, >=42°C steps, and charging thermals remain intact.</string>
-
-    <string name="section_extra_title">Extra Lightness &amp; 60Hz / 90Hz Display</string>
-    <string name="section_extra_desc">Independently toggle app_opt cap unlocks, 60Hz video drop protection, 90Hz SF timing, and soft-reboot persistence.</string>
+    <string name="feat_thermal_desc">Relaxes only 10°C/36°C caps in thermal.conf. Hardware protection, Tj 85°C, >=42°C steps, and charging thermals remain intact.</string>
 
     <string name="feat_app_opt_cpu_title">Unlock room-temp app CPU caps</string>
     <string name="feat_app_opt_cpu_desc">Unlocks 2.3/2.4GHz room-temp limits in app_opt_config-fuji.xml (keeps 45°C thermal protection). Requires soft reboot.</string>
@@ -85,18 +107,25 @@
     <string name="feat_60hz_guard_title">60Hz video 1Hz-drop guard</string>
     <string name="feat_60hz_guard_desc">Syncs min_refresh_rate=60.0 only while in 60Hz mode to prevent 1080p60 video frame drops.</string>
 
-    <string name="feat_sf_60hz_title">60Hz SurfaceFlinger tuning</string>
-    <string name="feat_sf_60hz_desc">Restores 60Hz SF duration (23.6ms → 15.6ms), raises MML uclamp floor, and enables latch_unsignaled. Requires soft reboot.</string>
+    <string name="feat_sf_60hz_dur_title">60Hz SF frame duration</string>
+    <string name="feat_sf_60hz_dur_desc">Shortens 60Hz SF duration (dynamic_duration.*.60) from 23.6ms to 15.6ms. Requires soft reboot.</string>
 
-    <string name="feat_sf_90hz_title">90Hz SurfaceFlinger tuning</string>
-    <string name="feat_sf_90hz_desc">Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default) to reduce frame latency. Requires soft reboot.</string>
+    <string name="feat_sf_60hz_cpu_title">60Hz video path uclamp floor</string>
+    <string name="feat_sf_60hz_cpu_desc">Sets min_60_mml=180 / min_60=160 (stock 88) to avoid video composition drops. Requires soft reboot.</string>
+
+    <string name="feat_sf_latch_title">Enable SurfaceFlinger latch_unsignaled</string>
+    <string name="feat_sf_latch_desc">Sets debug.sf.latch_unsignaled=1 (stock 0) to reduce dropped slightly-late frames. Requires soft reboot.</string>
+
+    <string name="feat_sf_90hz_title">90Hz SF frame duration</string>
+    <string name="feat_sf_90hz_desc">Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default). Requires soft reboot.</string>
 
     <string name="feat_sleep_notif_title">AOSP standard Doze timing</string>
-    <string name="feat_sleep_notif_desc">Replaces M08’s aggressive 60s Deep Doze timers with standard AOSP timings (~64m stillness, 15m max Light Doze) to keep battery savings without missed notifications.</string>
+    <string name="feat_sleep_notif_desc">Replaces M08’s aggressive 60s Deep Doze timers with standard AOSP timings (~64m stillness, 15m max Light Doze).</string>
 
     <string name="feat_soft_reboot_keep_title">Persist across soft reboot</string>
     <string name="feat_soft_reboot_keep_desc">Runs lightweight watchdog to keep tuning after soft reboots (always clears on full reboot).</string>
 
+    <!-- Section 4: ART Pre-optimization -->
     <string name="section_art_title">ART Pre-optimization</string>
     <string name="section_art_desc">Pre-compiles unoptimized (verify) apps to native code for faster launches and smoother scrolling.</string>
     <string name="art_stats_loading">Counting ART compilation status…</string>
@@ -119,51 +148,44 @@
     <string name="art_done_format">ART optimization finished (%1$ds / Compiled: %2$d, Skipped: %3$d / Optimized total: %4$d → %5$d)</string>
     <string name="art_failed_format">ART optimization failed: %1$s</string>
 
-    <string name="section_bloat_title">Resident Bloatware Manager</string>
-    <string name="section_bloat_desc">Turn ON to disable a group and save RAM/CPU. Turn OFF anytime to re-enable (KamiFG excluded; active default launcher is protected).</string>
+    <!-- Section 5: Per-package Bloatware Manager (29 packages) -->
+    <string name="section_bloat_title">Per-package Bloatware Manager (29 packages)</string>
+    <string name="section_bloat_desc">Toggle each package individually (ON = disabled, OFF = restored). Telephony, FeliCa, KamiFG excluded; active default home is protected.</string>
 
-    <string name="bloat_fcnt_ai_title">Disable FCNT AI services</string>
-    <string name="bloat_fcnt_ai_desc">com.fcnt.aicore / createwithai / aiservices (~630MB RAM saved)</string>
-
-    <string name="bloat_moto_desktop_title">Disable Moto PC Link / Smart Connect</string>
-    <string name="bloat_moto_desktop_desc">com.motorola.mobiledesktop / .core (~440MB RAM saved)</string>
-
-    <string name="bloat_simple_home_title">Disable Simple Home</string>
-    <string name="bloat_simple_home_desc">com.fujitsu.mobile_phone.fjhome_simple (~107MB RAM saved)</string>
-
-    <string name="bloat_moto_launcher_title">Disable Moto Launcher</string>
-    <string name="bloat_moto_launcher_desc">com.motorola.launcher3 (~116MB RAM saved)</string>
-
-    <string name="bloat_motocare_title">Disable MotoCare telemetry</string>
-    <string name="bloat_motocare_desc">com.motorola.motocare (~117MB RAM saved)</string>
-
-    <string name="bloat_meta_aura_title">Disable Meta / Aura preinstalled promos</string>
-    <string name="bloat_meta_aura_desc">com.facebook.aura / aura.oobe.motorola (~89MB real PSS saved)</string>
-
-    <string name="bloat_fcnt_community_title">Disable FCNT Community &amp; Member apps</string>
-    <string name="bloat_fcnt_community_desc">Rakuraku Community / La Member\'s / Recommend (~250MB RAM saved)</string>
-
-    <string name="bloat_fcnt_memclean_title">Disable FCNT Memory Cleaner</string>
-    <string name="bloat_fcnt_memclean_desc">com.fujitsu.mobile_phone.memoryclean (~99MB RAM saved)</string>
-
-    <string name="bloat_fcnt_widgets_title">Disable FCNT Sidebar &amp; OEM widgets</string>
-    <string name="bloat_fcnt_widgets_desc">Slide-in Launcher / NX, Clock &amp; Weather widgets (~336MB RAM saved)</string>
-
-    <string name="bloat_fcnt_health_title">Disable FCNT Health &amp; Pedometer</string>
-    <string name="bloat_fcnt_health_desc">healthcare / fjpedometerservice (~155MB RAM saved; if step counter unused)</string>
-
-    <string name="bloat_fcnt_game_title">Disable FCNT Game Mode &amp; Launcher</string>
-    <string name="bloat_fcnt_game_desc">gamemode / gamelauncher / gamegallery (~126MB RAM saved)</string>
-
-    <string name="bloat_telemetry_diag_title">Disable OEM Diagnostics &amp; Partner Setup</string>
-    <string name="bloat_telemetry_diag_desc">nativedropboxagent / bug2go / collectdevicelog / partnersetup (~314MB RAM saved)</string>
-
-    <string name="bloat_wellbeing_title">Disable Digital Wellbeing</string>
-    <string name="bloat_wellbeing_desc">com.google.android.apps.wellbeing (stops background usage tracking)</string>
+    <string name="pkg_fcnt_aicore">Disable FCNT AI Core</string>
+    <string name="pkg_fcnt_createwithai">Disable FCNT Create with AI</string>
+    <string name="pkg_fcnt_aiservices">Disable FCNT AI Services</string>
+    <string name="pkg_moto_desktop">Disable Moto PC Link (Smart Connect)</string>
+    <string name="pkg_moto_desktop_core">Disable Moto PC Link Core</string>
+    <string name="pkg_simple_home">Disable Simple Home</string>
+    <string name="pkg_moto_launcher">Disable Moto Launcher</string>
+    <string name="pkg_meta_aura">Disable Meta Aura (Promo)</string>
+    <string name="pkg_aura_oobe">Disable Aura OOBE (Promo)</string>
+    <string name="pkg_rakuraku_comm">Disable Rakuraku Community</string>
+    <string name="pkg_lamembers">Disable La Member\'s</string>
+    <string name="pkg_fcnt_recommend">Disable FCNT Recommend</string>
+    <string name="pkg_fcnt_araikata">Disable Wash Guide (Araikata)</string>
+    <string name="pkg_fcnt_memclean">Disable FCNT Memory Cleaner</string>
+    <string name="pkg_fcnt_slidein">Disable Slide-in Launcher</string>
+    <string name="pkg_fcnt_nxwidget">Disable NX Widget</string>
+    <string name="pkg_fcnt_clockwidget">Disable Simple Clock Widget</string>
+    <string name="pkg_fcnt_weatherwidget">Disable FCNT Weather Widget</string>
+    <string name="pkg_fcnt_healthcare">Disable FCNT Healthcare</string>
+    <string name="pkg_fcnt_pedometer">Disable FCNT Pedometer Service</string>
+    <string name="pkg_fcnt_gamemode">Disable FCNT Game Mode</string>
+    <string name="pkg_fcnt_gamelauncher">Disable FCNT Game Launcher</string>
+    <string name="pkg_fcnt_gamegallery">Disable FCNT Game Gallery</string>
+    <string name="pkg_motocare">Disable MotoCare Telemetry</string>
+    <string name="pkg_moto_dropbox">Disable Moto Native Dropbox Agent</string>
+    <string name="pkg_moto_bug2go">Disable Moto Bug2Go</string>
+    <string name="pkg_fcnt_devicelog">Disable FCNT Device Log Collector</string>
+    <string name="pkg_google_partner">Disable Google Partner Setup</string>
+    <string name="pkg_wellbeing">Disable Digital Wellbeing</string>
 
     <string name="bloat_locked_default_home">Protected: currently set as default home launcher</string>
     <string name="bloat_not_installed">Not installed on this device</string>
 
+    <!-- Section 6: Log & Dialogs -->
     <string name="section_log_title">Execution log</string>
     <string name="log_empty">No logs yet.</string>
 
@@ -175,6 +197,7 @@
     <string name="dialog_run">Run</string>
 
     <string name="toast_applied">Settings applied</string>
+    <string name="toast_trim_done">Memory trimmed (%1$s)</string>
     <string name="toast_bloat_updated">Resident app state updated</string>
     <string name="toast_bloat_blocked_home">Cannot disable the active default home launcher</string>
     <string name="toast_action_failed">Action failed: %1$s</string>
