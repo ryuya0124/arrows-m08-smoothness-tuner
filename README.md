@@ -27,7 +27,7 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
 
 ## 機能一覧（すべて専用アプリから個別 ON/OFF 可能）
 
-設定は `/data/adb/m08_smooth_tune/config.conf` に保存され、既存機能も含めて **全 11 項目を個別に ON/OFF** できます。OFF にした項目は即座に標準値へ復元されます。
+設定は `/data/adb/m08_smooth_tune/config.conf` に保存され、既存機能も含めて **全 12 項目を個別に ON/OFF** できます。OFF にした項目は即座に標準値へ復元されます。
 
 ### 1. 基本パフォーマンス最適化（既存機能）
 
@@ -37,7 +37,9 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
    - `cpu7/core_ctl/min_cpus=1` で Big コア隔離を解除し、`cpu4` / `cpu0` の `up_thres` を `70` へ調整
 3. **メモリ・ZRAM スワップ適正化** (`vm_tune`)
    - RAM 12GB 向けに `swappiness=40`、`vfs_cache_pressure=60`、`watermark_scale_factor=30` へ調整
-4. **常温 CPU サーマルキャップ緩和** (`thermal_cap_relax`)
+4. **メモリダイエット強化** (`memory_diet`)
+   - ZRAM 先読み停止（`page-cluster=0`）・キャッシュプロセス上限 `80 → 32`・`cached_apps_freezer=enabled` により ZRAM 消費と無駄な常駐メモリを大幅削減（アプリからワンタップのキャッシュ整理 `am kill-all` も実行可能）
+5. **常温 CPU サーマルキャップ緩和** (`thermal_cap_relax`)
    - `/vendor/etc/thermal/thermal.conf` の常温 10℃ / 36℃ キャップのみバインドマウントで緩和し、常温時の上限を本来の `2.20 / 3.20 / 3.35GHz` へ解放
    - **ハードウェア保護（`HW_protection=enabled`）・Tj 85℃ 制御・バッテリー／充電／モデム保護・42℃ 以上の段階スロットリングは完全維持**
 
@@ -65,13 +67,21 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
 
 ### 4. 常駐ブロートウェア個別管理（専用アプリ）
 
-任意で 5 グループを個別に無効化／復元できます（**KamiFG は対象外**・使用中のデフォルトホームは自動保護して誤無効化を防止）：
+任意で **13 グループ** を個別に無効化／復元できます（**KamiFG・通話・FeliCa・使用中ホームは保護**）：
 
-- FCNT AI（`com.fcnt.aicore`, `com.fcnt.createwithai` — 約 630MB 削減目安）
-- Moto PC 連携 / Smart Connect（`com.motorola.mobiledesktop`, `com.motorola.mobiledesktop.core` — 約 440MB 削減目安）
-- シンプルホーム（`com.fujitsu.mobile_phone.fjhome_simple` — 約 107MB 削減目安）
-- Moto Launcher（`com.motorola.launcher3` — 約 116MB 削減目安）
-- MotoCare（`com.motorola.motocare` — 約 117MB 削減目安）
+- FCNT AI（`com.fcnt.aicore`, `com.fcnt.createwithai`, `com.fcnt.aiservices`）
+- Moto PC 連携 / Smart Connect（`com.motorola.mobiledesktop`, `com.motorola.mobiledesktop.core`）
+- シンプルホーム（`com.fujitsu.mobile_phone.fjhome_simple`）
+- Moto Launcher（`com.motorola.launcher3`）
+- MotoCare（`com.motorola.motocare`）
+- Meta / Aura 事前導入広告（`com.facebook.aura`, `com.aura.oobe.motorola`）
+- FCNT 会員・コミュニティ・おすすめ（らくらくコミュニティ / La Member's / おすすめ 等）
+- FCNT メモリクリーン（`com.fujitsu.mobile_phone.memoryclean`）
+- FCNT サイドバー・ウィジェット（スライドインランチャー / NX・時計・天気ウィジェット）
+- FCNT ヘルスケア・歩数計（`healthcare`, `fjpedometerservice`）
+- FCNT ゲームモード・ゲーム系（`gamemode`, `gamelauncher`, `gamegallery`）
+- 診断・ログ収集・PartnerSetup（`nativedropboxagent`, `bug2go`, `collectdevicelog`, `partnersetup`）
+- Digital Wellbeing（`com.google.android.apps.wellbeing`）
 
 ## インストールと使い方
 

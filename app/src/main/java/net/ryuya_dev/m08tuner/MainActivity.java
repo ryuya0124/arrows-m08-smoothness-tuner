@@ -61,7 +61,9 @@ public final class MainActivity extends AppCompatActivity {
     private MaterialTextView metricCpuMax;
     private MaterialTextView metricGuard;
     private MaterialTextView metricMounts;
+    private MaterialTextView metricMemory;
     private MaterialCardView softRebootBanner;
+    private MaterialButton trimMemoryButton;
     private MaterialTextView artStatsText;
     private View artProgressPanel;
     private MaterialTextView artProgressTitle;
@@ -130,7 +132,9 @@ public final class MainActivity extends AppCompatActivity {
         metricCpuMax = findViewById(R.id.metricCpuMax);
         metricGuard = findViewById(R.id.metricGuard);
         metricMounts = findViewById(R.id.metricMounts);
+        metricMemory = findViewById(R.id.metricMemory);
         softRebootBanner = findViewById(R.id.softRebootBanner);
+        trimMemoryButton = findViewById(R.id.trimMemoryButton);
         artStatsText = findViewById(R.id.artStatsText);
         artProgressPanel = findViewById(R.id.artProgressPanel);
         artProgressTitle = findViewById(R.id.artProgressTitle);
@@ -239,6 +243,7 @@ public final class MainActivity extends AppCompatActivity {
         artBgDexoptButton.setOnClickListener(v -> runArtOptimization(false));
         artSpeedProfileButton.setOnClickListener(v -> confirmFullArtOptimization());
         artCancelButton.setOnClickListener(v -> cancelArtOptimization());
+        trimMemoryButton.setOnClickListener(v -> runTrimMemory());
     }
 
     private void refreshAll(boolean alsoLoadArtStats) {
@@ -335,6 +340,27 @@ public final class MainActivity extends AppCompatActivity {
                 setControlBusy(false, null);
                 if (result.isSuccess()) {
                     Toast.makeText(this, R.string.toast_applied, Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
+                }
+                renderSnapshot(updated);
+            });
+        });
+    }
+
+    private void runTrimMemory() {
+        if (controlBusy || !latestSnapshot.rootAvailable) {
+            return;
+        }
+        setControlBusy(true, getString(R.string.status_busy_trim));
+        controlExecutor.execute(() -> {
+            RootShell.Result result = repository.trimCachedMemory();
+            TunerRepository.Snapshot updated = repository.loadSnapshot();
+            runOnUiThread(() -> {
+                latestSnapshot = updated;
+                setControlBusy(false, null);
+                if (result.isSuccess()) {
+                    Toast.makeText(this, getString(R.string.toast_trim_done, updated.memoryText), Toast.LENGTH_LONG).show();
                 } else {
                     Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
                 }
@@ -543,6 +569,7 @@ public final class MainActivity extends AppCompatActivity {
             metricCpuMax.setText(R.string.value_unknown);
             metricGuard.setText(R.string.value_unknown);
             metricMounts.setText(R.string.value_unknown);
+            metricMemory.setText(R.string.value_unknown);
         } else {
             if (!snapshot.moduleInstalled) {
                 metricModule.setText(R.string.value_not_installed);
@@ -560,6 +587,7 @@ public final class MainActivity extends AppCompatActivity {
             metricCpuMax.setText(snapshot.cpuMaxText.isEmpty() ? getString(R.string.value_unknown) : snapshot.cpuMaxText);
             metricGuard.setText(snapshot.guardStateText.isEmpty() ? getString(R.string.value_unknown) : snapshot.guardStateText);
             metricMounts.setText(snapshot.mountsText.isEmpty() ? getString(R.string.value_unknown) : snapshot.mountsText);
+            metricMemory.setText(snapshot.memoryText.isEmpty() ? getString(R.string.value_unknown) : snapshot.memoryText);
         }
 
         softRebootBanner.setVisibility(
@@ -638,6 +666,7 @@ public final class MainActivity extends AppCompatActivity {
         refreshButton.setEnabled(!controlBusy);
         reapplyButton.setEnabled(canControlModule);
         softRebootButton.setEnabled(!controlBusy && latestSnapshot.rootAvailable);
+        trimMemoryButton.setEnabled(!controlBusy && latestSnapshot.rootAvailable);
     }
 
     private void updateArtButtons() {

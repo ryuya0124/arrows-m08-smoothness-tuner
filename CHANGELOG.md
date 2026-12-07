@@ -1,5 +1,15 @@
 # Changelog
 
+## v2.2.0 (2026-12-07)
+
+- **メモリダイエット強化トグル（`memory_diet`）をモジュールおよび設定アプリへ追加しました**
+  - ZRAM 先読み停止（`vm.page-cluster=0`）、ダーティキャッシュ適正化（`5/15`）、`extra_free_kbytes=49152`、`stat_interval=10` を適用
+  - M08 の過剰なキャッシュプロセス上限（`CUR_MAX_CACHED_PROCESSES=80`）を AOSP 標準の `32` へ引き下げ、`cached_apps_freezer=enabled` を有効化（実機検証で ZRAM スワップ `2.8GB → 1.2GB`・物理空き RAM `384MB → 1,241MB` に改善）
+- **設定アプリへライブメモリ表示＆ワンタップキャッシュ整理機能を追加しました**
+  - ステータスカードに現在の `空き RAM / ZRAM 使用量` をリアルタイム表示し、不要なキャッシュプロセスのみを安全に解放する **「キャッシュプロセスを今すぐ整理（`am kill-all`）」** ボタンを追加
+- **常駐ブロートウェア個別管理を 5 → 13 グループへ大幅拡充しました**（通話・FeliCa・ランチャー・KamiFG 等は保護）
+  - Meta / Aura 事前導入広告（`com.facebook.aura` 等）、FCNT 会員・コミュニティ、FCNT メモリクリーン、FCNT サイドバー・ウィジェット、FCNT ヘルスケア・歩数計、FCNT ゲームモード系、OEM 診断・ログ収集・PartnerSetup、Digital Wellbeing を追加
+
 ## v2.1.1 (2026-12-07)
 
 - **スリープ中通知修正（`sleep_notif_fix`）を AOSP 標準 Doze 準拠へ改善しました**

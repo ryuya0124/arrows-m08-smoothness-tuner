@@ -21,6 +21,7 @@ public final class TunerRepository {
     public static final String KEY_UCLAMP = "uclamp_tune";
     public static final String KEY_CORE_CTL = "core_ctl_tune";
     public static final String KEY_VM = "vm_tune";
+    public static final String KEY_MEMORY_DIET = "memory_diet";
     public static final String KEY_THERMAL = "thermal_cap_relax";
     public static final String KEY_APP_OPT_CPU = "app_opt_cpu_unlock";
     public static final String KEY_APP_OPT_RR = "app_opt_rr_unlock";
@@ -35,6 +36,14 @@ public final class TunerRepository {
     public static final String BLOAT_SIMPLE_HOME = "simple_home";
     public static final String BLOAT_MOTO_LAUNCHER = "moto_launcher";
     public static final String BLOAT_MOTOCARE = "motocare";
+    public static final String BLOAT_META_AURA = "meta_aura";
+    public static final String BLOAT_FCNT_COMMUNITY = "fcnt_community";
+    public static final String BLOAT_FCNT_MEMCLEAN = "fcnt_memclean";
+    public static final String BLOAT_FCNT_WIDGETS = "fcnt_widgets";
+    public static final String BLOAT_FCNT_HEALTH = "fcnt_health";
+    public static final String BLOAT_FCNT_GAME = "fcnt_game";
+    public static final String BLOAT_TELEMETRY_DIAG = "telemetry_diag";
+    public static final String BLOAT_WELLBEING = "wellbeing";
 
     private static final String MOD_DIR = "/data/adb/modules/m08_smooth_tune";
     private static final String CONF_DIR = "/data/adb/m08_smooth_tune";
@@ -256,6 +265,7 @@ public final class TunerRepository {
         public String cpuMaxText = "";
         public String guardStateText = "";
         public String mountsText = "";
+        public String memoryText = "";
         public String defaultHomePackage = "";
         public String lastLog = "";
         public final Map<String, Boolean> featureEnabled = new LinkedHashMap<>();
@@ -267,6 +277,7 @@ public final class TunerRepository {
             new FeatureSpec(KEY_UCLAMP, R.string.feat_uclamp_title, R.string.feat_uclamp_desc, true, false),
             new FeatureSpec(KEY_CORE_CTL, R.string.feat_core_ctl_title, R.string.feat_core_ctl_desc, true, false),
             new FeatureSpec(KEY_VM, R.string.feat_vm_title, R.string.feat_vm_desc, true, false),
+            new FeatureSpec(KEY_MEMORY_DIET, R.string.feat_memory_diet_title, R.string.feat_memory_diet_desc, true, false),
             new FeatureSpec(KEY_THERMAL, R.string.feat_thermal_title, R.string.feat_thermal_desc, true, false),
             // 追加軽量化および 60Hz/90Hz 表示最適化・維持
             new FeatureSpec(KEY_APP_OPT_CPU, R.string.feat_app_opt_cpu_title, R.string.feat_app_opt_cpu_desc, false, true),
@@ -283,7 +294,7 @@ public final class TunerRepository {
                     BLOAT_FCNT_AI,
                     R.string.bloat_fcnt_ai_title,
                     R.string.bloat_fcnt_ai_desc,
-                    Arrays.asList("com.fcnt.aicore", "com.fcnt.createwithai")
+                    Arrays.asList("com.fcnt.aicore", "com.fcnt.createwithai", "com.fcnt.aiservices")
             ),
             new BloatGroupSpec(
                     BLOAT_MOTO_DESKTOP,
@@ -308,6 +319,73 @@ public final class TunerRepository {
                     R.string.bloat_motocare_title,
                     R.string.bloat_motocare_desc,
                     Collections.singletonList("com.motorola.motocare")
+            ),
+            new BloatGroupSpec(
+                    BLOAT_META_AURA,
+                    R.string.bloat_meta_aura_title,
+                    R.string.bloat_meta_aura_desc,
+                    Arrays.asList("com.facebook.aura", "com.aura.oobe.motorola")
+            ),
+            new BloatGroupSpec(
+                    BLOAT_FCNT_COMMUNITY,
+                    R.string.bloat_fcnt_community_title,
+                    R.string.bloat_fcnt_community_desc,
+                    Arrays.asList(
+                            "com.fcnt.mobile_phone.rakurakucommunity",
+                            "com.fcnt.mobile_phone.lamembers",
+                            "com.fujitsu.mobile_phone.Recommend",
+                            "com.fujitsu.mobile_phone.Araikata"
+                    )
+            ),
+            new BloatGroupSpec(
+                    BLOAT_FCNT_MEMCLEAN,
+                    R.string.bloat_fcnt_memclean_title,
+                    R.string.bloat_fcnt_memclean_desc,
+                    Collections.singletonList("com.fujitsu.mobile_phone.memoryclean")
+            ),
+            new BloatGroupSpec(
+                    BLOAT_FCNT_WIDGETS,
+                    R.string.bloat_fcnt_widgets_title,
+                    R.string.bloat_fcnt_widgets_desc,
+                    Arrays.asList(
+                            "com.fujitsu.mobile_phone.slideinlauncher",
+                            "com.fujitsu.mobile_phone.NXwidget",
+                            "com.fujitsu.mobile_phone.SimpleClockWidget",
+                            "com.fujitsu.mobile_phone.WeatherWidget"
+                    )
+            ),
+            new BloatGroupSpec(
+                    BLOAT_FCNT_HEALTH,
+                    R.string.bloat_fcnt_health_title,
+                    R.string.bloat_fcnt_health_desc,
+                    Arrays.asList("com.fujitsu.mobile_phone.healthcare", "com.fujitsu.mobile_phone.fjpedometerservice")
+            ),
+            new BloatGroupSpec(
+                    BLOAT_FCNT_GAME,
+                    R.string.bloat_fcnt_game_title,
+                    R.string.bloat_fcnt_game_desc,
+                    Arrays.asList(
+                            "com.fcnt.mobile_phone.gamemode",
+                            "com.fcnt.mobile_phone.gamelauncher",
+                            "com.fcnt.mobile_phone.gamegallery"
+                    )
+            ),
+            new BloatGroupSpec(
+                    BLOAT_TELEMETRY_DIAG,
+                    R.string.bloat_telemetry_diag_title,
+                    R.string.bloat_telemetry_diag_desc,
+                    Arrays.asList(
+                            "com.motorola.android.nativedropboxagent",
+                            "com.motorola.bug2go",
+                            "com.fcnt.mobile_phone.collectdevicelog",
+                            "com.google.android.partnersetup"
+                    )
+            ),
+            new BloatGroupSpec(
+                    BLOAT_WELLBEING,
+                    R.string.bloat_wellbeing_title,
+                    R.string.bloat_wellbeing_desc,
+                    Collections.singletonList("com.google.android.apps.wellbeing")
             )
     ));
 
@@ -347,6 +425,7 @@ public final class TunerRepository {
         cmd.append("echo P4=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 2>/dev/null); ");
         cmd.append("echo P7=$(cat /sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq 2>/dev/null); ");
         cmd.append("echo TEMP=$(cat /sys/class/thermal/thermal_zone9/temp 2>/dev/null); ");
+        cmd.append("awk '/^MemAvailable:/{a=$2} /^SwapTotal:/{st=$2} /^SwapFree:/{sf=$2} END{printf \"MEM_AVAIL=%d\\nSWAP_USED=%d\\n\", a, (st-sf)}' /proc/meminfo 2>/dev/null; ");
         cmd.append("echo PEAK=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null); ");
         cmd.append("echo MIN=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null); ");
         cmd.append("HOME_CMP=$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1); ");
@@ -367,6 +446,8 @@ public final class TunerRepository {
         String p4 = "";
         String p7 = "";
         String tempRaw = "";
+        String memAvailKb = "";
+        String swapUsedKb = "";
         String peak = "";
         String min = "";
         boolean thermalMounted = false;
@@ -416,6 +497,10 @@ public final class TunerRepository {
                     p7 = line.substring(3).trim();
                 } else if (line.startsWith("TEMP=")) {
                     tempRaw = line.substring(5).trim();
+                } else if (line.startsWith("MEM_AVAIL=")) {
+                    memAvailKb = line.substring(10).trim();
+                } else if (line.startsWith("SWAP_USED=")) {
+                    swapUsedKb = line.substring(10).trim();
                 } else if (line.startsWith("PEAK=")) {
                     peak = line.substring(5).trim();
                 } else if (line.startsWith("MIN=")) {
@@ -464,6 +549,7 @@ public final class TunerRepository {
 
         snapshot.mountsText = "thermal:" + (thermalMounted ? "ON" : "OFF")
                 + "  app_opt:" + (appOptMounted ? "ON" : "OFF");
+        snapshot.memoryText = formatMemorySummary(memAvailKb, swapUsedKb);
         snapshot.lastLog = logBuilder.toString().trim();
 
         for (BloatGroupSpec group : BLOAT_GROUPS) {
@@ -520,8 +606,33 @@ public final class TunerRepository {
             } else {
                 cmd.append("; settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true");
             }
+        } else if (KEY_MEMORY_DIET.equals(key)) {
+            if (enabled) {
+                cmd.append("; printf 0 > /proc/sys/vm/page-cluster 2>/dev/null || true")
+                        .append("; printf 5 > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true")
+                        .append("; printf 15 > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
+                        .append("; printf 49152 > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
+                        .append("; printf 10 > /proc/sys/vm/stat_interval 2>/dev/null || true")
+                        .append("; device_config put activity_manager max_cached_processes 32 </dev/null >/dev/null 2>&1 || true")
+                        .append("; settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true");
+            } else {
+                cmd.append("; printf 3 > /proc/sys/vm/page-cluster 2>/dev/null || true")
+                        .append("; printf 10 > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true")
+                        .append("; printf 20 > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
+                        .append("; printf 24300 > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
+                        .append("; printf 1 > /proc/sys/vm/stat_interval 2>/dev/null || true")
+                        .append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true")
+                        .append("; settings put global cached_apps_freezer device_default </dev/null >/dev/null 2>&1 || true");
+            }
         }
         return RootShell.run(cmd.toString(), 30_000L);
+    }
+
+    /**
+     * バックグラウンドの不要キャッシュプロセスのみを安全に解放する（実行中アプリ・通知サービスは維持）。
+     */
+    public RootShell.Result trimCachedMemory() {
+        return RootShell.run("am kill-all </dev/null >/dev/null 2>&1", 20_000L);
     }
 
     /**
@@ -827,6 +938,21 @@ public final class TunerRepository {
         try {
             double ghz = Double.parseDouble(khz) / 1_000_000.0;
             return String.format(Locale.US, "%.2fG", ghz);
+        } catch (NumberFormatException e) {
+            return "—";
+        }
+    }
+
+    private static String formatMemorySummary(String memAvailKb, String swapUsedKb) {
+        if (memAvailKb == null || memAvailKb.isEmpty()) {
+            return "—";
+        }
+        try {
+            double availGb = Double.parseDouble(memAvailKb) / (1024.0 * 1024.0);
+            double swapGb = (swapUsedKb == null || swapUsedKb.isEmpty())
+                    ? 0.0
+                    : Math.max(0.0, Double.parseDouble(swapUsedKb) / (1024.0 * 1024.0));
+            return String.format(Locale.US, "空き %.1fG / ZRAM %.1fG", availGb, swapGb);
         } catch (NumberFormatException e) {
             return "—";
         }

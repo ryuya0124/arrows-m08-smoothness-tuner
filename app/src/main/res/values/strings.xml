@@ -34,6 +34,7 @@
     <string name="label_cpu_max">CPU 上限 (L/M/B)</string>
     <string name="label_60hz_guard">60Hz ガード</string>
     <string name="label_mounts">バインドマウント</string>
+    <string name="label_memory">メモリ / ZRAM</string>
     <string name="value_unknown">—</string>
     <string name="value_not_installed">未導入</string>
     <string name="value_disabled">無効</string>
@@ -51,6 +52,13 @@
 
     <string name="feat_vm_title">メモリ・ZRAM スワップ適正化</string>
     <string name="feat_vm_desc">RAM 12GB 向けに swappiness=40 / vfs=60 / watermark=30 へ調整し、不要なスワップとページフォルトを抑えます。</string>
+
+    <string name="feat_memory_diet_title">メモリダイエット強化</string>
+    <string name="feat_memory_diet_desc">ZRAM 先読み停止（page-cluster=0）・キャッシュプロセス上限 80→32・Freezer 有効化で無駄な RAM と ZRAM 消費を抑えます。</string>
+
+    <string name="btn_trim_memory">キャッシュプロセスを今すぐ整理</string>
+    <string name="status_busy_trim">不要なキャッシュプロセスを整理中…</string>
+    <string name="toast_trim_done">メモリを整理しました（%1$s）</string>
 
     <string name="feat_thermal_title">常温 CPU サーマルキャップ緩和</string>
     <string name="feat_thermal_desc">10℃ / 36℃ の過剰な常温制限のみを緩和します。HW 保護・Tj 85℃・42℃以上の段階制御と充電保護は完全維持します。</string>
@@ -105,7 +113,7 @@
     <string name="section_bloat_desc">ON にすると対象グループを無効化してメモリと CPU を節約します。OFF でいつでも元の有効状態へ戻せます（KamiFG は対象外・使用中ホームは自動保護）。</string>
 
     <string name="bloat_fcnt_ai_title">FCNT AI 関連を無効化</string>
-    <string name="bloat_fcnt_ai_desc">com.fcnt.aicore / createwithai（常駐メモリ約 630MB 削減目安）</string>
+    <string name="bloat_fcnt_ai_desc">com.fcnt.aicore / createwithai / aiservices（常駐メモリ約 630MB 削減目安）</string>
 
     <string name="bloat_moto_desktop_title">Moto PC 連携 / Smart Connect を無効化</string>
     <string name="bloat_moto_desktop_desc">com.motorola.mobiledesktop / .core（常駐メモリ約 440MB 削減目安）</string>
@@ -118,6 +126,30 @@
 
     <string name="bloat_motocare_title">MotoCare テレメトリを無効化</string>
     <string name="bloat_motocare_desc">com.motorola.motocare（常駐メモリ約 117MB 削減目安）</string>
+
+    <string name="bloat_meta_aura_title">Meta / Aura 事前導入広告を無効化</string>
+    <string name="bloat_meta_aura_desc">com.facebook.aura / aura.oobe.motorola（実測約 89MB PSS 削減）</string>
+
+    <string name="bloat_fcnt_community_title">FCNT 会員・コミュニティ・おすすめを無効化</string>
+    <string name="bloat_fcnt_community_desc">らくらくコミュニティ / La Member\'s / おすすめ（常駐メモリ約 250MB 削減目安）</string>
+
+    <string name="bloat_fcnt_memclean_title">FCNT メモリクリーンを無効化</string>
+    <string name="bloat_fcnt_memclean_desc">com.fujitsu.mobile_phone.memoryclean（常駐メモリ約 99MB 削減目安）</string>
+
+    <string name="bloat_fcnt_widgets_title">FCNT サイドバー・ウィジェットを無効化</string>
+    <string name="bloat_fcnt_widgets_desc">スライドインランチャー / NX・時計・天気ウィジェット（常駐メモリ約 336MB 削減目安）</string>
+
+    <string name="bloat_fcnt_health_title">FCNT ヘルスケア・歩数計を無効化</string>
+    <string name="bloat_fcnt_health_desc">healthcare / fjpedometerservice（常駐メモリ約 155MB 削減目安・歩数計不要な場合）</string>
+
+    <string name="bloat_fcnt_game_title">FCNT ゲームモード・ゲーム系を無効化</string>
+    <string name="bloat_fcnt_game_desc">gamemode / gamelauncher / gamegallery（常駐メモリ約 126MB 削減目安）</string>
+
+    <string name="bloat_telemetry_diag_title">診断・ログ収集・パートナー設定を無効化</string>
+    <string name="bloat_telemetry_diag_desc">nativedropboxagent / bug2go / collectdevicelog / partnersetup（常駐約 314MB 削減目安）</string>
+
+    <string name="bloat_wellbeing_title">Digital Wellbeing を無効化</string>
+    <string name="bloat_wellbeing_desc">com.google.android.apps.wellbeing（利用時間監視の常駐を停止）</string>
 
     <string name="bloat_locked_default_home">現在のデフォルトホームのため保護中（無効化不可）</string>
     <string name="bloat_not_installed">この端末には未インストールです</string>

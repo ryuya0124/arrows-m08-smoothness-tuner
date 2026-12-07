@@ -24,14 +24,15 @@ A **KernelSU module** and **Material 3 companion settings app (`net.ryuya_dev.m0
 
 ## Features (All Individually Toggleable ON/OFF)
 
-Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existing and new feature (11 switches total) can be toggled independently via the companion app, cleanly reverting to stock when turned OFF.
+Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existing and new feature (12 switches total) can be toggled independently via the companion app, cleanly reverting to stock when turned OFF.
 
 ### 1. Core Performance Tuning (Existing)
 
 1. **`uclamp` optimization** (`uclamp_tune`): Sets `sched_util_clamp_min_rt_default=384`, `top-app` (`latency_sensitive=1`, `min=15`), and `foreground` (`latency_sensitive=1`, `min=20`).
 2. **Core migration** (`core_ctl_tune`): Releases Big core isolation (`cpu7/core_ctl/min_cpus=1`) and adjusts `cpu4`/`cpu0` `up_thres=70`.
 3. **Memory / ZRAM tuning** (`vm_tune`): Sets `vm.swappiness=40`, `vfs_cache_pressure=60`, `watermark_scale_factor=30` for 12GB RAM.
-4. **Room-temperature thermal cap relaxation** (`thermal_cap_relax`): Bind-mounts a modified `/vendor/etc/thermal/thermal.conf` unlocking room-temperature `10°C`/`36°C` CPU caps to `2.20 / 3.20 / 3.35GHz` while keeping hardware protection (`HW_protection=enabled`), `Tj 85°C`, battery/charger/modem protections, and `>=42°C` throttling completely intact.
+4. **Memory diet boost** (`memory_diet`): Sets `page-cluster=0`, lowers max cached processes from `80` to `32`, and enables `cached_apps_freezer` (plus one-tap cached process trimming in the companion app).
+5. **Room-temperature thermal cap relaxation** (`thermal_cap_relax`): Bind-mounts a modified `/vendor/etc/thermal/thermal.conf` unlocking room-temperature `10°C`/`36°C` CPU caps to `2.20 / 3.20 / 3.35GHz` while keeping hardware protection (`HW_protection=enabled`), `Tj 85°C`, battery/charger/modem protections, and `>=42°C` throttling completely intact.
 
 ### 2. Extra Lightness, 60Hz / 90Hz Display & Persistence
 
@@ -50,13 +51,21 @@ Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existin
 
 ### 4. Resident Bloatware Manager (Companion App)
 
-Independently disable or re-enable 5 optional resident app groups (KamiFG is excluded; the active default home launcher is automatically protected):
+Independently disable or re-enable **13 optional resident app groups** (KamiFG, telephony, FeliCa, and active default launcher are protected):
 
-- FCNT AI (`com.fcnt.aicore`, `com.fcnt.createwithai`)
+- FCNT AI (`com.fcnt.aicore`, `com.fcnt.createwithai`, `com.fcnt.aiservices`)
 - Moto PC Link / Smart Connect (`com.motorola.mobiledesktop`, `com.motorola.mobiledesktop.core`)
 - Simple Home (`com.fujitsu.mobile_phone.fjhome_simple`)
 - Moto Launcher (`com.motorola.launcher3`)
 - MotoCare (`com.motorola.motocare`)
+- Meta / Aura promos (`com.facebook.aura`, `com.aura.oobe.motorola`)
+- FCNT Community & Member apps (`rakurakucommunity`, `lamembers`, `Recommend`, `Araikata`)
+- FCNT Memory Cleaner (`com.fujitsu.mobile_phone.memoryclean`)
+- FCNT Sidebar & OEM widgets (`slideinlauncher`, `NXwidget`, `SimpleClockWidget`, `WeatherWidget`)
+- FCNT Health & Pedometer (`healthcare`, `fjpedometerservice`)
+- FCNT Game Mode & Launcher (`gamemode`, `gamelauncher`, `gamegallery`)
+- OEM Diagnostics & Partner Setup (`nativedropboxagent`, `bug2go`, `collectdevicelog`, `partnersetup`)
+- Digital Wellbeing (`com.google.android.apps.wellbeing`)
 
 ## Installation
 

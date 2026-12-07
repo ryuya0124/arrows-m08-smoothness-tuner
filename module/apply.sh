@@ -14,6 +14,7 @@ SETTINGS_XML="/data/system/users/0/settings_system.xml"
 uclamp_tune=1
 core_ctl_tune=1
 vm_tune=1
+memory_diet=1
 thermal_cap_relax=1
 app_opt_cpu_unlock=1
 app_opt_rr_unlock=1
@@ -30,6 +31,7 @@ ensure_config() {
 uclamp_tune=1
 core_ctl_tune=1
 vm_tune=1
+memory_diet=1
 thermal_cap_relax=1
 app_opt_cpu_unlock=1
 app_opt_rr_unlock=1
@@ -44,7 +46,7 @@ EOF
     # 許可されたキーかつ 0/1 のみ読み込む
     while IFS='=' read -r k v; do
         case "$k" in
-            uclamp_tune|core_ctl_tune|vm_tune|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|sleep_notif_fix|soft_reboot_keep)
+            uclamp_tune|core_ctl_tune|vm_tune|memory_diet|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|sleep_notif_fix|soft_reboot_keep)
                 case "$v" in
                     0|1) eval "$k=$v" ;;
                 esac
@@ -156,6 +158,25 @@ ensure_config
         write_val /proc/sys/vm/swappiness 100
         write_val /proc/sys/vm/vfs_cache_pressure 100
         write_val /proc/sys/vm/watermark_scale_factor 95
+    fi
+
+    # 3b. メモリダイエット強化（ZRAM 先読み停止・キャッシュプロセス上限 80→32・Freezer 有効化）
+    if [ "$memory_diet" = "1" ]; then
+        write_val /proc/sys/vm/page-cluster 0
+        write_val /proc/sys/vm/dirty_background_ratio 5
+        write_val /proc/sys/vm/dirty_ratio 15
+        write_val /proc/sys/vm/extra_free_kbytes 49152
+        write_val /proc/sys/vm/stat_interval 10
+        device_config put activity_manager max_cached_processes 32 </dev/null >/dev/null 2>&1 || true
+        settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true
+    else
+        write_val /proc/sys/vm/page-cluster 3
+        write_val /proc/sys/vm/dirty_background_ratio 10
+        write_val /proc/sys/vm/dirty_ratio 20
+        write_val /proc/sys/vm/extra_free_kbytes 24300
+        write_val /proc/sys/vm/stat_interval 1
+        device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true
+        settings put global cached_apps_freezer device_default </dev/null >/dev/null 2>&1 || true
     fi
 
     # 4. 常温 10℃ / 36℃ の過剰な CPU キャップのみ緩和（HW保護・Tj 85℃・42℃以上の段階制御は完全維持）
@@ -324,7 +345,8 @@ ensure_config
     echo "top-app: min=$(cat /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null)"
     echo "foreground: min=$(cat /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null) lat=$(cat /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null)"
     echo "core_ctl: cpu7_min=$(cat /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null) cpu4_up=$(cat /sys/devices/system/cpu/cpu4/core_ctl/up_thres 2>/dev/null)"
-    echo "vm: swappiness=$(cat /proc/sys/vm/swappiness 2>/dev/null) vfs=$(cat /proc/sys/vm/vfs_cache_pressure 2>/dev/null) wm=$(cat /proc/sys/vm/watermark_scale_factor 2>/dev/null)"
+    echo "vm: swappiness=$(cat /proc/sys/vm/swappiness 2>/dev/null) vfs=$(cat /proc/sys/vm/vfs_cache_pressure 2>/dev/null) wm=$(cat /proc/sys/vm/watermark_scale_factor 2>/dev/null) pc=$(cat /proc/sys/vm/page-cluster 2>/dev/null)"
+    echo "mem_diet: max_cached=$(device_config get activity_manager max_cached_processes </dev/null 2>/dev/null) freezer=$(settings get global cached_apps_freezer </dev/null 2>/dev/null)"
     echo "cpufreq_max: p0=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null) p4=$(cat /sys/devices/system/cpu/cpufreq/policy4/scaling_max_freq 2>/dev/null) p7=$(cat /sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq 2>/dev/null)"
     echo "back_temp=$(cat /sys/class/thermal/thermal_zone9/temp 2>/dev/null)"
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] m08_smooth_tune apply done"
