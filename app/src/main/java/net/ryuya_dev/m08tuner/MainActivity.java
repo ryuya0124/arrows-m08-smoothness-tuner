@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.card.MaterialCardView;
+import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.color.DynamicColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
@@ -63,6 +64,8 @@ public final class MainActivity extends AppCompatActivity {
     private MaterialTextView metricMounts;
     private MaterialTextView metricMemory;
     private MaterialCardView softRebootBanner;
+    private MaterialTextView maxCachedTitle;
+    private ChipGroup maxCachedChipGroup;
     private MaterialButton trimMemoryButton;
     private MaterialTextView artStatsText;
     private View artProgressPanel;
@@ -134,6 +137,8 @@ public final class MainActivity extends AppCompatActivity {
         metricMounts = findViewById(R.id.metricMounts);
         metricMemory = findViewById(R.id.metricMemory);
         softRebootBanner = findViewById(R.id.softRebootBanner);
+        maxCachedTitle = findViewById(R.id.maxCachedTitle);
+        maxCachedChipGroup = findViewById(R.id.maxCachedChipGroup);
         trimMemoryButton = findViewById(R.id.trimMemoryButton);
         artStatsText = findViewById(R.id.artStatsText);
         artProgressPanel = findViewById(R.id.artProgressPanel);
@@ -244,6 +249,15 @@ public final class MainActivity extends AppCompatActivity {
         artSpeedProfileButton.setOnClickListener(v -> confirmFullArtOptimization());
         artCancelButton.setOnClickListener(v -> cancelArtOptimization());
         trimMemoryButton.setOnClickListener(v -> runTrimMemory());
+        maxCachedChipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
+            if (suppressSwitchEvents || checkedIds.isEmpty()) {
+                return;
+            }
+            int selectedValue = chipIdToMaxCached(checkedIds.get(0));
+            if (selectedValue != latestSnapshot.maxCachedProcesses) {
+                onMaxCachedSelected(selectedValue);
+            }
+        });
     }
 
     private void refreshAll(boolean alsoLoadArtStats) {
@@ -283,9 +297,10 @@ public final class MainActivity extends AppCompatActivity {
             return;
         }
         Map<String, Boolean> currentCopy = new HashMap<>(latestSnapshot.featureEnabled);
+        int currentMaxCached = latestSnapshot.maxCachedProcesses;
         setControlBusy(true, getString(R.string.status_busy_applying));
         controlExecutor.execute(() -> {
-            RootShell.Result result = repository.setFeatureEnabled(spec.key, enabled, currentCopy);
+            RootShell.Result result = repository.setFeatureEnabled(spec.key, enabled, currentCopy, currentMaxCached);
             TunerRepository.Snapshot updated = repository.loadSnapshot();
             runOnUiThread(() -> {
                 latestSnapshot = updated;
@@ -301,6 +316,49 @@ public final class MainActivity extends AppCompatActivity {
                 renderSnapshot(updated);
             });
         });
+    }
+
+    private void onMaxCachedSelected(int maxCached) {
+        if (controlBusy || !latestSnapshot.rootAvailable) {
+            renderSnapshot(latestSnapshot);
+            return;
+        }
+        Map<String, Boolean> currentCopy = new HashMap<>(latestSnapshot.featureEnabled);
+        setControlBusy(true, getString(R.string.status_busy_applying));
+        controlExecutor.execute(() -> {
+            RootShell.Result result = repository.setMaxCachedProcesses(maxCached, currentCopy);
+            TunerRepository.Snapshot updated = repository.loadSnapshot();
+            runOnUiThread(() -> {
+                latestSnapshot = updated;
+                setControlBusy(false, null);
+                if (result.isSuccess()) {
+                    Toast.makeText(this, R.string.toast_applied, Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
+                }
+                renderSnapshot(updated);
+            });
+        });
+    }
+
+    private static int chipIdToMaxCached(int chipId) {
+        if (chipId == R.id.chipCached16) return 16;
+        if (chipId == R.id.chipCached24) return 24;
+        if (chipId == R.id.chipCached32) return 32;
+        if (chipId == R.id.chipCached48) return 48;
+        if (chipId == R.id.chipCached64) return 64;
+        return 0;
+    }
+
+    private static int maxCachedToChipId(int maxCached) {
+        switch (maxCached) {
+            case 16: return R.id.chipCached16;
+            case 24: return R.id.chipCached24;
+            case 32: return R.id.chipCached32;
+            case 48: return R.id.chipCached48;
+            case 64: return R.id.chipCached64;
+            default: return R.id.chipCachedDefault;
+        }
     }
 
     private void onBloatToggled(TunerRepository.BloatGroupSpec spec, boolean disable) {
@@ -594,8 +652,15 @@ public final class MainActivity extends AppCompatActivity {
                 softRebootSuggested && snapshot.rootAvailable && snapshot.moduleInstalled ? View.VISIBLE : View.GONE
         );
 
+        if (snapshot.rootAvailable && snapshot.liveMaxCachedText != null && !snapshot.liveMaxCachedText.isEmpty()) {
+            maxCachedTitle.setText(getString(R.string.max_cached_title_live, snapshot.liveMaxCachedText));
+        } else {
+            maxCachedTitle.setText(R.string.max_cached_title);
+        }
+
         suppressSwitchEvents = true;
         try {
+            maxCachedChipGroup.check(maxCachedToChipId(snapshot.maxCachedProcesses));
             for (TunerRepository.FeatureSpec spec : TunerRepository.FEATURES) {
                 RowHolder holder = featureRows.get(spec.key);
                 if (holder != null) {
@@ -667,6 +732,11 @@ public final class MainActivity extends AppCompatActivity {
         reapplyButton.setEnabled(canControlModule);
         softRebootButton.setEnabled(!controlBusy && latestSnapshot.rootAvailable);
         trimMemoryButton.setEnabled(!controlBusy && latestSnapshot.rootAvailable);
+        boolean canSelectCached = !controlBusy && latestSnapshot.rootAvailable;
+        for (int i = 0; i < maxCachedChipGroup.getChildCount(); i++) {
+            maxCachedChipGroup.getChildAt(i).setEnabled(canSelectCached);
+        }
+        maxCachedChipGroup.setAlpha(canSelectCached ? 1.0f : 0.5f);
     }
 
     private void updateArtButtons() {

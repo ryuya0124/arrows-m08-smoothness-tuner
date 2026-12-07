@@ -54,7 +54,17 @@
     <string name="feat_vm_desc">RAM 12GB 向けに swappiness=40 / vfs=60 / watermark=30 へ調整し、不要なスワップとページフォルトを抑えます。</string>
 
     <string name="feat_memory_diet_title">メモリダイエット強化</string>
-    <string name="feat_memory_diet_desc">ZRAM 先読み停止（page-cluster=0）・キャッシュプロセス上限 80→32・Freezer 有効化で無駄な RAM と ZRAM 消費を抑えます。</string>
+    <string name="feat_memory_diet_desc">ZRAM 先読み停止（page-cluster=0）・ダーティキャッシュ適正化・Freezer 有効化で無駄な RAM と ZRAM 消費を抑えます。</string>
+
+    <string name="max_cached_title">キャッシュプロセス上限</string>
+    <string name="max_cached_title_live">キャッシュプロセス上限（現在: %1$s）</string>
+    <string name="max_cached_desc">裏に残すキャッシュアプリの上限数を選択できます。小さいほど省メモリ、大きいほどアプリ再起動が減ります。</string>
+    <string name="max_cached_chip_16">16 (軽量)</string>
+    <string name="max_cached_chip_24">24</string>
+    <string name="max_cached_chip_32">32 (推奨)</string>
+    <string name="max_cached_chip_48">48</string>
+    <string name="max_cached_chip_64">64</string>
+    <string name="max_cached_chip_default">標準 (80)</string>
 
     <string name="btn_trim_memory">キャッシュプロセスを今すぐ整理</string>
     <string name="status_busy_trim">不要なキャッシュプロセスを整理中…</string>

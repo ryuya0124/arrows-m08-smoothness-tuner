@@ -23,6 +23,7 @@ sf_60hz_timing=1
 sf_90hz_timing=1
 sleep_notif_fix=1
 soft_reboot_keep=1
+max_cached_processes=32
 
 ensure_config() {
     mkdir -p "$CONF_DIR" 2>/dev/null || true
@@ -40,6 +41,7 @@ sf_60hz_timing=1
 sf_90hz_timing=1
 sleep_notif_fix=1
 soft_reboot_keep=1
+max_cached_processes=32
 EOF
         chmod 0644 "$CONF_FILE" 2>/dev/null || true
     fi
@@ -49,6 +51,11 @@ EOF
             uclamp_tune|core_ctl_tune|vm_tune|memory_diet|thermal_cap_relax|app_opt_cpu_unlock|app_opt_rr_unlock|sf_60hz_guard|sf_60hz_timing|sf_90hz_timing|sleep_notif_fix|soft_reboot_keep)
                 case "$v" in
                     0|1) eval "$k=$v" ;;
+                esac
+                ;;
+            max_cached_processes)
+                case "$v" in
+                    0|16|24|32|48|64) max_cached_processes="$v" ;;
                 esac
                 ;;
         esac
@@ -160,14 +167,13 @@ ensure_config
         write_val /proc/sys/vm/watermark_scale_factor 95
     fi
 
-    # 3b. メモリダイエット強化（ZRAM 先読み停止・キャッシュプロセス上限 80→32・Freezer 有効化）
+    # 3b. メモリダイエット強化（ZRAM 先読み停止・ダーティキャッシュ・Freezer 有効化）
     if [ "$memory_diet" = "1" ]; then
         write_val /proc/sys/vm/page-cluster 0
         write_val /proc/sys/vm/dirty_background_ratio 5
         write_val /proc/sys/vm/dirty_ratio 15
         write_val /proc/sys/vm/extra_free_kbytes 49152
         write_val /proc/sys/vm/stat_interval 10
-        device_config put activity_manager max_cached_processes 32 </dev/null >/dev/null 2>&1 || true
         settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true
     else
         write_val /proc/sys/vm/page-cluster 3
@@ -175,9 +181,18 @@ ensure_config
         write_val /proc/sys/vm/dirty_ratio 20
         write_val /proc/sys/vm/extra_free_kbytes 24300
         write_val /proc/sys/vm/stat_interval 1
-        device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true
         settings put global cached_apps_freezer device_default </dev/null >/dev/null 2>&1 || true
     fi
+
+    # 3c. キャッシュプロセス上限の個別指定（0=端末標準 80、16/24/32/48/64=指定値）
+    case "$max_cached_processes" in
+        16|24|32|48|64)
+            device_config put activity_manager max_cached_processes "$max_cached_processes" </dev/null >/dev/null 2>&1 || true
+            ;;
+        *)
+            device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true
+            ;;
+    esac
 
     # 4. 常温 10℃ / 36℃ の過剰な CPU キャップのみ緩和（HW保護・Tj 85℃・42℃以上の段階制御は完全維持）
     SRC_THERMAL=/vendor/etc/thermal/thermal.conf

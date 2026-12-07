@@ -30,6 +30,8 @@ public final class TunerRepository {
     public static final String KEY_SF_90HZ_TIMING = "sf_90hz_timing";
     public static final String KEY_SLEEP_NOTIF = "sleep_notif_fix";
     public static final String KEY_SOFT_REBOOT_KEEP = "soft_reboot_keep";
+    public static final String KEY_MAX_CACHED = "max_cached_processes";
+    public static final List<Integer> VALID_MAX_CACHED = Collections.unmodifiableList(Arrays.asList(0, 16, 24, 32, 48, 64));
 
     public static final String BLOAT_FCNT_AI = "fcnt_ai";
     public static final String BLOAT_MOTO_DESKTOP = "moto_desktop";
@@ -266,6 +268,8 @@ public final class TunerRepository {
         public String guardStateText = "";
         public String mountsText = "";
         public String memoryText = "";
+        public int maxCachedProcesses = 32;
+        public String liveMaxCachedText = "";
         public String defaultHomePackage = "";
         public String lastLog = "";
         public final Map<String, Boolean> featureEnabled = new LinkedHashMap<>();
@@ -426,6 +430,7 @@ public final class TunerRepository {
         cmd.append("echo P7=$(cat /sys/devices/system/cpu/cpufreq/policy7/scaling_max_freq 2>/dev/null); ");
         cmd.append("echo TEMP=$(cat /sys/class/thermal/thermal_zone9/temp 2>/dev/null); ");
         cmd.append("awk '/^MemAvailable:/{a=$2} /^SwapTotal:/{st=$2} /^SwapFree:/{sf=$2} END{printf \"MEM_AVAIL=%d\\nSWAP_USED=%d\\n\", a, (st-sf)}' /proc/meminfo 2>/dev/null; ");
+        cmd.append("dumpsys activity settings 2>/dev/null | sed -n 's/.*CUR_MAX_CACHED_PROCESSES=\\([0-9][0-9]*\\).*/CUR_CACHED=\\1/p' | head -n 1; ");
         cmd.append("echo PEAK=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null); ");
         cmd.append("echo MIN=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null); ");
         cmd.append("HOME_CMP=$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1); ");
@@ -453,6 +458,7 @@ public final class TunerRepository {
         boolean thermalMounted = false;
         boolean appOptMounted = false;
         boolean guardLocked = false;
+        boolean maxCachedFromConf = false;
         Map<String, Boolean> installedPackages = new HashMap<>();
         Map<String, Boolean> disabledPackages = new HashMap<>();
         StringBuilder logBuilder = new StringBuilder();
@@ -501,6 +507,8 @@ public final class TunerRepository {
                     memAvailKb = line.substring(10).trim();
                 } else if (line.startsWith("SWAP_USED=")) {
                     swapUsedKb = line.substring(10).trim();
+                } else if (line.startsWith("CUR_CACHED=")) {
+                    snapshot.liveMaxCachedText = line.substring(11).trim();
                 } else if (line.startsWith("PEAK=")) {
                     peak = line.substring(5).trim();
                 } else if (line.startsWith("MIN=")) {
@@ -515,6 +523,16 @@ public final class TunerRepository {
                     String v = line.substring(eq + 1).trim();
                     if (FEATURE_BY_KEY.containsKey(k) && ("0".equals(v) || "1".equals(v))) {
                         snapshot.featureEnabled.put(k, "1".equals(v));
+                    } else if (KEY_MAX_CACHED.equals(k)) {
+                        try {
+                            int parsed = Integer.parseInt(v);
+                            if (VALID_MAX_CACHED.contains(parsed)) {
+                                snapshot.maxCachedProcesses = parsed;
+                                maxCachedFromConf = true;
+                            }
+                        } catch (NumberFormatException ignored) {
+                            // 不正値は既定値を維持する
+                        }
                     }
                 }
             } else if ("PKGS".equals(section)) {
@@ -550,6 +568,14 @@ public final class TunerRepository {
         snapshot.mountsText = "thermal:" + (thermalMounted ? "ON" : "OFF")
                 + "  app_opt:" + (appOptMounted ? "ON" : "OFF");
         snapshot.memoryText = formatMemorySummary(memAvailKb, swapUsedKb);
+        if (!maxCachedFromConf && !snapshot.liveMaxCachedText.isEmpty()) {
+            try {
+                int liveVal = Integer.parseInt(snapshot.liveMaxCachedText);
+                snapshot.maxCachedProcesses = VALID_MAX_CACHED.contains(liveVal) ? liveVal : 0;
+            } catch (NumberFormatException ignored) {
+                // パース不可時は既定値を使用
+            }
+        }
         snapshot.lastLog = logBuilder.toString().trim();
 
         for (BloatGroupSpec group : BLOAT_GROUPS) {
@@ -579,17 +605,16 @@ public final class TunerRepository {
     /**
      * 個別チューニング項目の ON/OFF を保存し、モジュール apply.sh を即時反映する。
      */
-    public RootShell.Result setFeatureEnabled(String key, boolean enabled, Map<String, Boolean> currentState) {
+    public RootShell.Result setFeatureEnabled(
+            String key,
+            boolean enabled,
+            Map<String, Boolean> currentState,
+            int currentMaxCached
+    ) {
         if (!FEATURE_BY_KEY.containsKey(key)) {
             return new RootShell.Result(1, "invalid key", false);
         }
-        StringBuilder confLines = new StringBuilder();
-        for (FeatureSpec spec : FEATURES) {
-            boolean value = spec.key.equals(key)
-                    ? enabled
-                    : Boolean.TRUE.equals(currentState.get(spec.key));
-            confLines.append(spec.key).append('=').append(value ? '1' : '0').append('\n');
-        }
+        StringBuilder confLines = buildConfigLines(key, enabled, currentState, currentMaxCached);
 
         StringBuilder cmd = new StringBuilder();
         cmd.append("mkdir -p ").append(CONF_DIR)
@@ -613,7 +638,6 @@ public final class TunerRepository {
                         .append("; printf 15 > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
                         .append("; printf 49152 > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
                         .append("; printf 10 > /proc/sys/vm/stat_interval 2>/dev/null || true")
-                        .append("; device_config put activity_manager max_cached_processes 32 </dev/null >/dev/null 2>&1 || true")
                         .append("; settings put global cached_apps_freezer enabled </dev/null >/dev/null 2>&1 || true");
             } else {
                 cmd.append("; printf 3 > /proc/sys/vm/page-cluster 2>/dev/null || true")
@@ -621,11 +645,50 @@ public final class TunerRepository {
                         .append("; printf 20 > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
                         .append("; printf 24300 > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
                         .append("; printf 1 > /proc/sys/vm/stat_interval 2>/dev/null || true")
-                        .append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true")
                         .append("; settings put global cached_apps_freezer device_default </dev/null >/dev/null 2>&1 || true");
             }
         }
         return RootShell.run(cmd.toString(), 30_000L);
+    }
+
+    /**
+     * キャッシュプロセス上限（0=端末標準、16/24/32/48/64=指定値）を保存して即時反映する。
+     */
+    public RootShell.Result setMaxCachedProcesses(int maxCached, Map<String, Boolean> currentState) {
+        if (!VALID_MAX_CACHED.contains(maxCached)) {
+            return new RootShell.Result(1, "invalid max_cached_processes", false);
+        }
+        StringBuilder confLines = buildConfigLines(null, false, currentState, maxCached);
+        StringBuilder cmd = new StringBuilder();
+        cmd.append("mkdir -p ").append(CONF_DIR)
+                .append(" && printf '%s' '").append(confLines).append("' > ").append(CONF_FILE)
+                .append(" && chmod 0644 ").append(CONF_FILE)
+                .append(" && if [ -f ").append(MOD_DIR).append("/apply.sh ]; then sh ").append(MOD_DIR).append("/apply.sh app-toggle; fi");
+        if (maxCached > 0) {
+            cmd.append("; device_config put activity_manager max_cached_processes ").append(maxCached)
+                    .append(" </dev/null >/dev/null 2>&1 || true");
+        } else {
+            cmd.append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true");
+        }
+        return RootShell.run(cmd.toString(), 30_000L);
+    }
+
+    private static StringBuilder buildConfigLines(
+            String overrideKey,
+            boolean overrideValue,
+            Map<String, Boolean> currentState,
+            int maxCached
+    ) {
+        StringBuilder confLines = new StringBuilder();
+        for (FeatureSpec spec : FEATURES) {
+            boolean value = spec.key.equals(overrideKey)
+                    ? overrideValue
+                    : Boolean.TRUE.equals(currentState.get(spec.key));
+            confLines.append(spec.key).append('=').append(value ? '1' : '0').append('\n');
+        }
+        int safeCached = VALID_MAX_CACHED.contains(maxCached) ? maxCached : 32;
+        confLines.append(KEY_MAX_CACHED).append('=').append(safeCached).append('\n');
+        return confLines;
     }
 
     /**

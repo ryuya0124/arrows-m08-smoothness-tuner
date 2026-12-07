@@ -54,7 +54,17 @@
     <string name="feat_vm_desc">Sets swappiness=40, vfs_cache_pressure=60, watermark_scale_factor=30 for 12GB RAM.</string>
 
     <string name="feat_memory_diet_title">Memory diet boost</string>
-    <string name="feat_memory_diet_desc">Sets page-cluster=0, lowers max cached processes from 80 to 32, and enables app freezer to cut RAM and ZRAM overhead.</string>
+    <string name="feat_memory_diet_desc">Sets page-cluster=0, tunes dirty cache ratios, and enables app freezer to cut RAM and ZRAM overhead.</string>
+
+    <string name="max_cached_title">Max cached processes</string>
+    <string name="max_cached_title_live">Max cached processes (Current: %1$s)</string>
+    <string name="max_cached_desc">Choose how many background apps stay cached. Lower saves more RAM; higher keeps more apps warm.</string>
+    <string name="max_cached_chip_16">16 (Light)</string>
+    <string name="max_cached_chip_24">24</string>
+    <string name="max_cached_chip_32">32 (AOSP)</string>
+    <string name="max_cached_chip_48">48</string>
+    <string name="max_cached_chip_64">64</string>
+    <string name="max_cached_chip_default">Stock (80)</string>
 
     <string name="btn_trim_memory">Trim cached processes now</string>
     <string name="status_busy_trim">Trimming cached background processes…</string>
