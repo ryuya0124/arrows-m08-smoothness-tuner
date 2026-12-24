@@ -9,18 +9,43 @@ LOCKDIR="$MODDIR/.watch.lock"
 SETTINGS_STAMP="$MODDIR/.settings_stamp"
 SETTINGS_XML="/data/system/users/0/settings_system.xml"
 
+is_watch_pid() {
+    _pid=$1
+    case "$_pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ -r "/proc/$_pid/cmdline" ] || return 1
+    _cmdline=$(tr '\0' ' ' < "/proc/$_pid/cmdline" 2>/dev/null || true)
+    case "$_cmdline" in *watch.sh*) return 0 ;; *) return 1 ;; esac
+}
+
+cleanup_watch() {
+    rm -f "$PIDFILE.$$.tmp"
+    # 停止要求の後に新しい監視プロセスが起動している場合は、そのロックを残す。
+    if [ "$(cat "$PIDFILE" 2>/dev/null)" = "$$" ]; then
+        rm -f "$PIDFILE"
+        rm -rf "$LOCKDIR"
+    fi
+}
+
 # 既存の watch.sh が生きている場合は重複起動せず終了する
 if ! mkdir "$LOCKDIR" 2>/dev/null; then
     old_pid=$(cat "$PIDFILE" 2>/dev/null || true)
-    if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && [ -d "/proc/$old_pid" ]; then
+    if [ -z "$old_pid" ]; then
+        # 別の監視プロセスがロック取得直後に PID を公開するのを待つ。
+        sleep 0.1
+        old_pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    fi
+    if [ -n "$old_pid" ] && [ "$old_pid" != "$$" ] && is_watch_pid "$old_pid"; then
         exit 0
     fi
+    [ "$(cat "$PIDFILE" 2>/dev/null)" = "$old_pid" ] || exit 0
+    rm -f "$PIDFILE" 2>/dev/null || true
     rm -rf "$LOCKDIR" 2>/dev/null || true
     mkdir "$LOCKDIR" 2>/dev/null || exit 0
 fi
-printf "%s\n" "$$" > "$PIDFILE"
 
-trap 'rm -f "$PIDFILE"; rm -rf "$LOCKDIR"; exit 0' INT TERM HUP
+trap 'cleanup_watch' EXIT
+trap 'exit 0' INT TERM HUP
+printf "%s\n" "$$" > "$PIDFILE.$$.tmp" && mv -f "$PIDFILE.$$.tmp" "$PIDFILE" || exit 1
 
 load_flags() {
     uclamp_rt_tune=1
@@ -102,15 +127,11 @@ while true; do
 
     # モジュール無効化・削除時は自動終了
     if [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ]; then
-        rm -f "$PIDFILE"
-        rm -rf "$LOCKDIR"
         exit 0
     fi
 
     load_flags
     if [ "$soft_reboot_keep" = "0" ]; then
-        rm -f "$PIDFILE"
-        rm -rf "$LOCKDIR"
         exit 0
     fi
 
@@ -122,7 +143,7 @@ while true; do
         sh "$MODDIR/apply.sh" "soft-reboot"
         # ソフトリブート後のフレームワーク初期化による上書きを吸収するため 15 秒後にも追い適用
         sleep 15
-        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ] && { rm -f "$PIDFILE"; rm -rf "$LOCKDIR"; exit 0; }
+        [ -f "$MODDIR/disable" ] || [ -f "$MODDIR/remove" ] || [ ! -d "$MODDIR" ] && exit 0
         sh "$MODDIR/apply.sh" "soft-reboot-settle"
         continue
     fi

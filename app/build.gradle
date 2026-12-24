@@ -15,8 +15,8 @@ android {
         applicationId 'net.ryuya_dev.m08tuner'
         minSdk 35
         targetSdk 36
-        versionCode 230
-        versionName '2.3.0'
+        versionCode 231
+        versionName '2.3.1'
     }
     androidResources {
         localeFilters += ['ja', 'en']
@@ -49,4 +49,5 @@ android {
 
 dependencies {
     implementation 'com.google.android.material:material:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
 }

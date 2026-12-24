@@ -491,6 +491,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCached16"
                             style="@style/Widget.Material3.Chip.Filter"
+                            android:saveEnabled="false"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/max_cached_chip_16" />
@@ -498,6 +499,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCached24"
                             style="@style/Widget.Material3.Chip.Filter"
+                            android:saveEnabled="false"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/max_cached_chip_24" />
@@ -505,6 +507,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCached32"
                             style="@style/Widget.Material3.Chip.Filter"
+                            android:saveEnabled="false"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/max_cached_chip_32" />
@@ -512,6 +515,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCached48"
                             style="@style/Widget.Material3.Chip.Filter"
+                            android:saveEnabled="false"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/max_cached_chip_48" />
@@ -519,6 +523,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCached64"
                             style="@style/Widget.Material3.Chip.Filter"
+                            android:saveEnabled="false"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/max_cached_chip_64" />
@@ -526,6 +531,7 @@
                         <com.google.android.material.chip.Chip
                             android:id="@+id/chipCachedDefault"
                             style="@style/Widget.Material3.Chip.Filter"
+                            android:saveEnabled="false"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:text="@string/max_cached_chip_default" />

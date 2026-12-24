@@ -189,21 +189,49 @@ public final class TunerRepository {
         void onProgress(ArtProgress progress);
     }
 
+    @FunctionalInterface
+    interface CancelCommandRunner {
+        void run(String command);
+    }
+
     /**
      * 実行中の ART 最適化を安全にキャンセルするためのハンドル。
      */
     public static final class ArtCancelHandle {
         private final boolean fullSpeedProfile;
+        private final CancelCommandRunner cancelCommandRunner;
+        private final Object lock = new Object();
         private final AtomicBoolean cancelled = new AtomicBoolean(false);
-        private volatile String jobId = "";
+        private final AtomicBoolean cancelSent = new AtomicBoolean(false);
+        private String jobId = "";
 
         public ArtCancelHandle(boolean fullSpeedProfile) {
-            this.fullSpeedProfile = fullSpeedProfile;
+            this(fullSpeedProfile, command -> RootShell.run(command, 10_000L));
         }
 
-        void setJobId(String jobId) {
-            if (jobId != null && jobId.matches("[A-Za-z0-9-]+")) {
-                this.jobId = jobId;
+        ArtCancelHandle(boolean fullSpeedProfile, CancelCommandRunner runner) {
+            this.fullSpeedProfile = fullSpeedProfile;
+            this.cancelCommandRunner = runner;
+        }
+
+        void setJobId(String newJobId) {
+            if (newJobId == null || !newJobId.matches("[A-Za-z0-9-]+")) {
+                return;
+            }
+            final String idToCancel;
+            synchronized (lock) {
+                jobId = newJobId;
+                idToCancel = fullSpeedProfile && cancelled.get() && cancelSent.compareAndSet(false, true)
+                        ? newJobId : null;
+            }
+            if (idToCancel != null) {
+                // ジョブ ID より先に届いた要求は、出力の読み取りを止めずに送信する。
+                Thread dispatcher = new Thread(
+                        () -> cancelCommandRunner.run("cmd package art cancel " + idToCancel),
+                        "m08-art-cancel-dispatch"
+                );
+                dispatcher.setDaemon(true);
+                dispatcher.start();
             }
         }
 
@@ -215,14 +243,19 @@ public final class TunerRepository {
          * Android ART Service へキャンセル要求を送信する。
          */
         public void requestCancel() {
-            cancelled.set(true);
-            if (!fullSpeedProfile) {
-                RootShell.run("cmd package bg-dexopt-job --cancel", 10_000L);
-            } else {
-                String id = jobId;
-                if (id != null && !id.isEmpty()) {
-                    RootShell.run("cmd package art cancel " + id, 10_000L);
+            String idToCancel = null;
+            synchronized (lock) {
+                cancelled.set(true);
+                if (fullSpeedProfile && !jobId.isEmpty() && cancelSent.compareAndSet(false, true)) {
+                    idToCancel = jobId;
                 }
+            }
+            if (!fullSpeedProfile) {
+                if (cancelSent.compareAndSet(false, true)) {
+                    cancelCommandRunner.run("cmd package bg-dexopt-job --cancel");
+                }
+            } else if (idToCancel != null) {
+                cancelCommandRunner.run("cmd package art cancel " + idToCancel);
             }
         }
     }
@@ -356,24 +389,19 @@ public final class TunerRepository {
         }
     }
 
-    /**
-     * 端末の最新状態を一括取得する（軽量・高速）。
-     */
-    public Snapshot loadSnapshot() {
-        Snapshot snapshot = new Snapshot();
-        for (FeatureSpec spec : FEATURES) {
-            snapshot.featureEnabled.put(spec.key, true);
-        }
-
+    static String buildSnapshotCommand() {
         StringBuilder cmd = new StringBuilder();
         cmd.append("echo ROOT=1; ");
         cmd.append("if [ -d ").append(MOD_DIR).append(" ]; then echo MOD=1; ");
         cmd.append("grep '^version=' ").append(MOD_DIR).append("/module.prop 2>/dev/null | head -n 1; ");
         cmd.append("[ -f ").append(MOD_DIR).append("/disable ] && echo MOD_DIS=1 || echo MOD_DIS=0; ");
         cmd.append("wp=$(cat ").append(MOD_DIR).append("/.watch.pid 2>/dev/null); ");
-        cmd.append("if [ -n \"$wp\" ] && [ -d \"/proc/$wp\" ]; then echo WATCH=running:$wp; else echo WATCH=stopped; fi; ");
+        cmd.append("case \"$wp\" in ''|*[!0-9]*) wp='' ;; esac; ");
+        cmd.append("if [ -n \"$wp\" ] && [ -r \"/proc/$wp/cmdline\" ] && ")
+                .append("tr '\\0' ' ' < \"/proc/$wp/cmdline\" 2>/dev/null | grep -q 'watch\\.sh'; ")
+                .append("then echo WATCH=running:$wp; else echo WATCH=stopped; fi; ");
         cmd.append("[ -f ").append(MOD_DIR).append("/.managed_min_rr ] && echo GUARD_LOCK=1 || echo GUARD_LOCK=0; ");
-        cmd.append("else echo MOD=0; fi; ");
+        cmd.append("else echo MOD=0; echo WATCH=stopped; fi; ");
         cmd.append("grep -q '/vendor/etc/thermal/thermal.conf' /proc/1/mountinfo 2>/dev/null && echo M_THERMAL=1 || echo M_THERMAL=0; ");
         cmd.append("grep -q '/product/etc/app_opt_config-fuji.xml' /proc/1/mountinfo 2>/dev/null && echo M_APPOPT=1 || echo M_APPOPT=0; ");
         cmd.append("echo P0=$(cat /sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq 2>/dev/null); ");
@@ -389,9 +417,21 @@ public final class TunerRepository {
         cmd.append("echo ===CONF===; [ -f ").append(CONF_FILE).append(" ] && cat ").append(CONF_FILE).append("; ");
         cmd.append("echo ===PKGS===; pm list packages --user 0 2>/dev/null; ");
         cmd.append("echo ===DISPKGS===; pm list packages -d --user 0 2>/dev/null; ");
-        cmd.append("echo ===LOG===; [ -f ").append(MOD_DIR).append("/last_apply.log ] && tail -n 25 ").append(MOD_DIR).append("/last_apply.log");
+        cmd.append("echo ===LOG===; if [ -f ").append(MOD_DIR).append("/last_apply.log ]; then tail -n 25 ")
+                .append(MOD_DIR).append("/last_apply.log; fi");
+        return cmd.toString();
+    }
 
-        RootShell.Result res = RootShell.run(cmd.toString(), 20_000L);
+    /**
+     * 端末の最新状態を一括取得する（軽量・高速）。
+     */
+    public Snapshot loadSnapshot() {
+        Snapshot snapshot = new Snapshot();
+        for (FeatureSpec spec : FEATURES) {
+            snapshot.featureEnabled.put(spec.key, true);
+        }
+
+        RootShell.Result res = RootShell.run(buildSnapshotCommand(), 20_000L);
         if (!res.isSuccess() || !res.output.contains("ROOT=1")) {
             snapshot.rootAvailable = false;
             return snapshot;
@@ -579,17 +619,31 @@ public final class TunerRepository {
         if (!FEATURE_BY_KEY.containsKey(key)) {
             return new RootShell.Result(1, "invalid key", false);
         }
+        return RootShell.run(buildSetFeatureCommand(key, enabled, currentState, currentMaxCached), 30_000L);
+    }
+
+    static String buildSetFeatureCommand(
+            String key,
+            boolean enabled,
+            Map<String, Boolean> currentState,
+            int currentMaxCached
+    ) {
         StringBuilder confLines = buildConfigLines(key, enabled, currentState, currentMaxCached);
+        StringBuilder fallback = new StringBuilder();
+        appendDirectFallback(fallback, key, enabled);
+        return buildApplyCommand(confLines, fallback);
+    }
 
-        StringBuilder cmd = new StringBuilder();
-        cmd.append("mkdir -p ").append(CONF_DIR)
-                .append(" && printf '%s' '").append(confLines).append("' > ").append(CONF_FILE)
-                .append(" && chmod 0644 ").append(CONF_FILE)
-                .append(" && if [ -f ").append(MOD_DIR).append("/apply.sh ]; then sh ").append(MOD_DIR).append("/apply.sh app-toggle; fi");
-
-        // 旧版モジュール導入中でも全個別項目が即時反映されるフォールバック
-        appendDirectFallback(cmd, key, enabled);
-        return RootShell.run(cmd.toString(), 30_000L);
+    private static String buildApplyCommand(StringBuilder confLines, StringBuilder fallback) {
+        // 旧版向けの追加処理が空でも分岐が成立するよう、先頭に何もしないコマンドを置く。
+        return "TMP_CONF=\"" + CONF_DIR + "/.config.conf.tmp.$$\"; "
+                + "mkdir -p " + CONF_DIR
+                + " && printf '%s' '" + confLines + "' > \"$TMP_CONF\""
+                + " && chmod 0644 \"$TMP_CONF\""
+                + " && mv -f \"$TMP_CONF\" " + CONF_FILE + "; rc=$?; "
+                + "if [ \"$rc\" -ne 0 ]; then rm -f \"$TMP_CONF\" 2>/dev/null || true; exit \"$rc\"; fi; "
+                + "if [ -f " + MOD_DIR + "/apply.sh ]; then sh " + MOD_DIR + "/apply.sh app-toggle; rc=$?; fi; "
+                + "if [ \"$rc\" -eq 0 ]; then :" + fallback + "; fi; exit \"$rc\"";
     }
 
     private static void appendDirectFallback(StringBuilder cmd, String key, boolean enabled) {
@@ -697,19 +751,19 @@ public final class TunerRepository {
         if (!VALID_MAX_CACHED.contains(maxCached)) {
             return new RootShell.Result(1, "invalid max_cached_processes", false);
         }
+        return RootShell.run(buildSetMaxCachedCommand(maxCached, currentState), 30_000L);
+    }
+
+    static String buildSetMaxCachedCommand(int maxCached, Map<String, Boolean> currentState) {
         StringBuilder confLines = buildConfigLines(null, false, currentState, maxCached);
-        StringBuilder cmd = new StringBuilder();
-        cmd.append("mkdir -p ").append(CONF_DIR)
-                .append(" && printf '%s' '").append(confLines).append("' > ").append(CONF_FILE)
-                .append(" && chmod 0644 ").append(CONF_FILE)
-                .append(" && if [ -f ").append(MOD_DIR).append("/apply.sh ]; then sh ").append(MOD_DIR).append("/apply.sh app-toggle; fi");
+        StringBuilder fallback = new StringBuilder();
         if (maxCached > 0) {
-            cmd.append("; device_config put activity_manager max_cached_processes ").append(maxCached)
+            fallback.append("; device_config put activity_manager max_cached_processes ").append(maxCached)
                     .append(" </dev/null >/dev/null 2>&1 || true");
         } else {
-            cmd.append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true");
+            fallback.append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true");
         }
-        return RootShell.run(cmd.toString(), 30_000L);
+        return buildApplyCommand(confLines, fallback);
     }
 
     private static StringBuilder buildConfigLines(

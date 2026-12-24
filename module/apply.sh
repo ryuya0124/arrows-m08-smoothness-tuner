@@ -5,6 +5,10 @@ MODDIR=${0%/*}
 LOG="$MODDIR/last_apply.log"
 CONF_DIR="/data/adb/m08_smooth_tune"
 CONF_FILE="$CONF_DIR/config.conf"
+TMP_CONF="$CONF_DIR/.config.conf.tmp.$$"
+TMP_APPOPT="$MODDIR/app_opt_safe.xml.tmp.$$"
+APPLY_LOCK="$MODDIR/.apply.lock"
+APPLY_LOCK_HELD=0
 REASON=${1:-manual}
 MANAGED_MIN_FLAG="$MODDIR/.managed_min_rr"
 SETTINGS_STAMP="$MODDIR/.settings_stamp"
@@ -33,10 +37,71 @@ sleep_notif_fix=1
 soft_reboot_keep=1
 max_cached_processes=32
 
+is_watch_pid() {
+    _pid=$1
+    case "$_pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ -r "/proc/$_pid/cmdline" ] || return 1
+    _cmdline=$(tr '\0' ' ' < "/proc/$_pid/cmdline" 2>/dev/null || true)
+    case "$_cmdline" in *watch.sh*) return 0 ;; *) return 1 ;; esac
+}
+
+is_apply_pid() {
+    _pid=$1
+    case "$_pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ -r "/proc/$_pid/cmdline" ] || return 1
+    _cmdline=$(tr '\0' ' ' < "/proc/$_pid/cmdline" 2>/dev/null || true)
+    case "$_cmdline" in *apply.sh*) return 0 ;; *) return 1 ;; esac
+}
+
+remove_stale_apply_lock() {
+    # 調べたディレクトリ内で PID を再確認し、他の待機者が取り直したロックを削除しない。
+    (
+        cd "$APPLY_LOCK" 2>/dev/null || exit 1
+        if [ -f pid ]; then
+            [ "$(cat pid 2>/dev/null)" = "$1" ] || exit 1
+            rm pid 2>/dev/null || exit 1
+        fi
+    ) && rmdir "$APPLY_LOCK" 2>/dev/null
+}
+
+acquire_apply_lock() {
+    attempts=0
+    while :; do
+        # 回収と再取得が重なっても、先に公開された所有者の PID は上書きしない。
+        if mkdir "$APPLY_LOCK" 2>/dev/null && (set -C; printf "%s\n" "$$" > "$APPLY_LOCK/pid"); then
+            APPLY_LOCK_HELD=1
+            return 0
+        fi
+        if [ "$attempts" -ge 100 ]; then
+            echo "apply.sh: 適用ロックを取得できませんでした" >&2
+            return 1
+        fi
+        attempts=$((attempts + 1))
+        holder_pid=$(cat "$APPLY_LOCK/pid" 2>/dev/null || true)
+        if [ -z "$holder_pid" ]; then
+            sleep 0.2
+            holder_pid=$(cat "$APPLY_LOCK/pid" 2>/dev/null || true)
+            [ -n "$holder_pid" ] && continue
+        elif [ "$holder_pid" != "$$" ] && is_apply_pid "$holder_pid"; then
+            sleep 0.2
+            continue
+        fi
+        remove_stale_apply_lock "$holder_pid" || true
+    done
+}
+
+release_apply_lock() {
+    rm -f "$TMP_APPOPT" "$TMP_CONF" 2>/dev/null || true
+    if [ "$APPLY_LOCK_HELD" = "1" ] && [ "$(cat "$APPLY_LOCK/pid" 2>/dev/null)" = "$$" ]; then
+        rm -rf "$APPLY_LOCK"
+        APPLY_LOCK_HELD=0
+    fi
+}
+
 ensure_config() {
-    mkdir -p "$CONF_DIR" 2>/dev/null || true
+    mkdir -p "$CONF_DIR" || return 1
     if [ ! -f "$CONF_FILE" ]; then
-        cat <<'EOF' > "$CONF_FILE"
+        cat <<'EOF' > "$TMP_CONF" || return 1
 uclamp_rt_tune=1
 uclamp_top_app_tune=1
 uclamp_fg_tune=1
@@ -59,7 +124,11 @@ sleep_notif_fix=1
 soft_reboot_keep=1
 max_cached_processes=32
 EOF
-        chmod 0644 "$CONF_FILE" 2>/dev/null || true
+        chmod 0644 "$TMP_CONF" || return 1
+        # 既定値の準備中にアプリが設定を保存した場合は、そちらを優先する。
+        if [ ! -f "$CONF_FILE" ]; then
+            mv -f "$TMP_CONF" "$CONF_FILE" || return 1
+        fi
     fi
 
     # 1パス目：旧バージョンの統合キーからの移行互換
@@ -149,13 +218,19 @@ sync_60hz_guard() {
 
 manage_watchdog() {
     wpid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
+    if [ -z "$wpid" ] && [ -d "$MODDIR/.watch.lock" ]; then
+        sleep 0.1
+        wpid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
+    fi
     if [ "$soft_reboot_keep" = "1" ]; then
-        if [ -z "$wpid" ] || [ ! -d "/proc/$wpid" ]; then
+        if ! is_watch_pid "$wpid"; then
+            rm -f "$MODDIR/.watch.pid"
+            rm -rf "$MODDIR/.watch.lock"
             setsid sh "$MODDIR/watch.sh" </dev/null >/dev/null 2>&1 &
             sleep 0.2
         fi
     else
-        if [ -n "$wpid" ] && [ -d "/proc/$wpid" ]; then
+        if is_watch_pid "$wpid"; then
             kill "$wpid" 2>/dev/null || true
         fi
         rm -f "$MODDIR/.watch.pid"
@@ -163,7 +238,10 @@ manage_watchdog() {
     fi
 }
 
-ensure_config
+trap 'release_apply_lock' EXIT
+trap 'exit 1' INT TERM HUP
+acquire_apply_lock || exit 1
+ensure_config || exit 1
 
 {
     echo "[$(date '+%Y-%m-%d %H:%M:%S')] m08_smooth_tune apply start (reason=$REASON)"
@@ -308,7 +386,6 @@ ensure_config
     SRC_APPOPT=/product/etc/app_opt_config-fuji.xml
     STOCK_APPOPT="$MODDIR/app_opt_stock.xml"
     MOD_APPOPT="$MODDIR/app_opt_safe.xml"
-    TMP_APPOPT="$MODDIR/app_opt_safe.xml.tmp"
     if [ -f "$SRC_APPOPT" ]; then
         if [ "$app_opt_cpu_unlock" = "1" ] || [ "$app_opt_rr_unlock" = "1" ]; then
             if [ ! -f "$STOCK_APPOPT" ]; then
@@ -406,7 +483,7 @@ ensure_config
 
     watch_pid=$(cat "$MODDIR/.watch.pid" 2>/dev/null || true)
     watch_state="stopped"
-    if [ -n "$watch_pid" ] && [ -d "/proc/$watch_pid" ]; then
+    if is_watch_pid "$watch_pid"; then
         watch_state="running (pid=$watch_pid)"
     fi
     guard_state="standby"
