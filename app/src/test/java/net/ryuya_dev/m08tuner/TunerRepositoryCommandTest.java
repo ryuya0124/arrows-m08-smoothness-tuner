@@ -41,7 +41,7 @@ public class TunerRepositoryCommandTest {
         assertTrue(command.contains("uclamp_rt_tune=1\n"));
         assertTrue(command.contains("max_cached_processes=32\n"));
         assertAtomicSaveAndStatus(command);
-        assertTrue(command.contains("if [ \"$rc\" -eq 0 ]; then :; printf 384"));
+        assertTrue(command.contains("rc=0; printf 384"));
     }
 
     @Test
@@ -51,7 +51,7 @@ public class TunerRepositoryCommandTest {
             assertTrue(command.contains("max_cached_processes=" + value + "\n"));
             assertAtomicSaveAndStatus(command);
             String operation = value == 0 ? "delete" : "put";
-            assertTrue(command.contains("if [ \"$rc\" -eq 0 ]; then :; device_config " + operation));
+            assertTrue(command.contains("rc=0; device_config " + operation));
             assertValidShell(command);
         }
     }
@@ -90,12 +90,66 @@ public class TunerRepositoryCommandTest {
     }
 
     @Test
-    public void missingModuleStillRunsFallbackAndKeepsSuccessfulSaveStatus() throws IOException {
+    public void missingModuleSkipsBothSaveAndFallback() {
         RootShell.Result result = runLocalMaxCachedCommand("");
+        assertEquals(3, result.exitCode);
+        assertFalse(Files.exists(folder.getRoot().toPath().resolve("fallback")));
+    }
 
-        assertTrue(result.output, result.isSuccess());
+    @Test
+    public void oldModulePropagatesFallbackFailure() throws IOException {
+        writeUtf8(folder.newFolder("module").toPath().resolve("apply.sh"), "exit 0\n");
+        RootShell.Result result = runLocalMaxCachedCommand("");
+        assertEquals(9, result.exitCode);
         assertEquals("put activity_manager max_cached_processes 48",
                 readUtf8(folder.getRoot().toPath().resolve("fallback")));
+    }
+
+    @Test
+    public void currentModuleOnlyReceivesDeltaAndDoesNotRepeatFallback() throws IOException {
+        Path module = folder.newFolder("module").toPath();
+        writeUtf8(module.resolve("common.sh"), "");
+        writeUtf8(module.resolve("persistent.sh"), "");
+        writeUtf8(module.resolve("apply.sh"), "echo \"$*\"\n");
+        RootShell.Result result = runLocalMaxCachedCommand("");
+        assertTrue(result.output, result.isSuccess());
+        assertEquals("--set max_cached_processes 48", result.output.trim());
+        assertFalse(Files.exists(folder.getRoot().toPath().resolve("config")));
+        assertFalse(Files.exists(folder.getRoot().toPath().resolve("fallback")));
+        Files.createFile(module.resolve("disable"));
+        assertEquals(3, runLocalMaxCachedCommand("").exitCode);
+    }
+
+    @Test
+    public void legacyGroupDoesNotReenableAnExplicitlyDisabledMember() {
+        Map<String, Boolean> selected = new java.util.HashMap<>();
+        for (TunerRepository.FeatureSpec spec : TunerRepository.FEATURES) selected.put(spec.key, true);
+        String command = TunerRepository.buildSetFeatureCommand(TunerRepository.KEY_UCLAMP_TOP, false, selected, 32);
+        assertTrue(command.contains("uclamp_tune=0\n"));
+        assertTrue(command.contains("core_ctl_tune=1\n"));
+        assertTrue(command.contains("uclamp_top_app_tune=0\n"));
+    }
+
+    @Test
+    public void packageActionsProtectOwnerAndPropagateFailure() {
+        String name = "com.motorola.launcher3";
+        String disable = TunerRepository.packageCommand(name, true);
+        assertTrue(disable.contains("resolve-activity --brief --user 0"));
+        assertTrue(disable.contains("disable-user --user 0 " + name));
+        assertTrue(TunerRepository.packageCommand(name, false).contains("enable --user 0 " + name));
+        assertValidShell(disable);
+        RootShell.Result blocked = RootShell.runProcess(new ProcessBuilder("sh", "-c",
+                "cmd() { echo " + name + "/.Home; }; pm() { exit 11; }; " + disable), 3000);
+        assertEquals(2, blocked.exitCode);
+        assertTrue(blocked.output.contains("BLOCKED_HOME"));
+        RootShell.Result failure = RootShell.runProcess(new ProcessBuilder("sh", "-c",
+                "cmd() { echo other/.Home; }; pm() { return 11; }; " + disable), 3000);
+        assertEquals(11, failure.exitCode);
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void packageOutsideAllowlistIsRejected() {
+        TunerRepository.packageCommand("com.motorola.launcher3;echo", true);
     }
 
     private static void writeUtf8(Path path, String content) throws IOException {
@@ -109,12 +163,11 @@ public class TunerRepositoryCommandTest {
     private static void assertAtomicSaveAndStatus(String command) {
         assertTrue(command.contains("TMP_CONF=\"" + CONF_DIR + "/.config.conf.tmp.$$\""));
         assertTrue(command.contains("mkdir -p " + CONF_DIR + " && printf '%s' '"));
-        assertTrue(command.contains("' > \"$TMP_CONF\" && chmod 0644 \"$TMP_CONF\""
-                + " && mv -f \"$TMP_CONF\" " + CONF_DIR + "/config.conf; rc=$?; "));
-        assertTrue(command.contains("if [ \"$rc\" -ne 0 ]; then rm -f \"$TMP_CONF\" 2>/dev/null || true; exit \"$rc\"; fi; "));
-        assertTrue(command.contains("if [ -f " + MOD_DIR + "/apply.sh ]; then sh "
-                + MOD_DIR + "/apply.sh app-toggle; rc=$?; fi; "));
-        assertTrue(command.endsWith("fi; exit \"$rc\""));
+        assertTrue(command.contains("chmod 0600 \"$TMP_CONF\" && mv -f \"$TMP_CONF\" " + CONF_DIR + "/config.conf"));
+        assertTrue(command.contains("trap unlock EXIT"));
+        assertTrue(command.contains("exec sh " + MOD_DIR + "/apply.sh --set "));
+        assertTrue(command.contains("app-toggle || exit $?"));
+        assertTrue(command.endsWith("exit \"$rc\""));
     }
 
     private static void assertValidShell(String command) {

@@ -3,7 +3,7 @@
     <string name="app_name">M08 Smoothness Tuner</string>
     <string name="brand">arrows Alpha (M08)</string>
     <string name="headline">Smoothness Tuner</string>
-    <string name="intro">Individually toggle every single CPU, memory, thermal, display, Doze, ART, and resident package setting (20 tunings + 29 packages).</string>
+    <string name="intro">Adjust 20 tuning options and the cached process limit, run ART optimization, and manage 29 resident apps.</string>
 
     <string name="status_label">Current status</string>
     <string name="status_loading_title">Checking device status…</string>
@@ -15,7 +15,7 @@
     <string name="status_no_module_title">Module not installed</string>
     <string name="status_no_module_msg">Install m08_smooth_tune in KernelSU to toggle module features (ART &amp; package tools still work standalone).</string>
     <string name="status_module_disabled_title">Module is disabled</string>
-    <string name="status_module_disabled_msg">Enable m08_smooth_tune in KernelSU Manager and tap Reapply.</string>
+    <string name="status_module_disabled_msg">Enable the module in KernelSU to reapply. Use Restore all settings before removal to restore persistent values.</string>
     <string name="status_busy_applying">Applying settings…</string>
     <string name="status_busy_bloat">Updating resident app state…</string>
     <string name="status_busy_art">Running ART pre-optimization…</string>
@@ -27,11 +27,11 @@
     <string name="btn_soft_reboot_short">Reboot</string>
     <string name="btn_trim_memory">Trim cached processes now</string>
 
-    <string name="soft_reboot_notice_title">Soft reboot needed to apply changes</string>
-    <string name="soft_reboot_notice_msg">Changes to app_opt or SurfaceFlinger timing take effect after a soft reboot (root and tuning stay active).</string>
+    <string name="soft_reboot_notice_title">Soft reboot needed for display settings</string>
+    <string name="soft_reboot_notice_msg">Reloads app_opt and SurfaceFlinger settings.</string>
 
     <string name="label_module">Module</string>
-    <string name="label_watchdog">Soft-reboot watchdog</string>
+    <string name="label_watchdog">Watchdog</string>
     <string name="label_back_temp">Back temperature</string>
     <string name="label_cpu_max">CPU max (L/M/B)</string>
     <string name="label_60hz_guard">60Hz guard</string>
@@ -43,7 +43,6 @@
     <string name="version_format">v%1$s</string>
     <string name="module_disabled_format">%1$s (%2$s)</string>
 
-    <!-- Section 1: CPU & Scheduler -->
     <string name="section_cpu_title">CPU &amp; Scheduler Tuning (5 items)</string>
     <string name="section_cpu_desc">Independently toggle each uclamp and core_ctl tweak. Turning any switch OFF immediately restores stock values.</string>
 
@@ -62,7 +61,6 @@
     <string name="feat_core_up_title">Core migration thresholds (up_thres)</string>
     <string name="feat_core_up_desc" formatted="false">Lowers cpu0/cpu4 up_thres to 70% (stock 80% / 100%) for quicker upward migration.</string>
 
-    <!-- Section 2: Memory & ZRAM Diet -->
     <string name="section_memory_title">Memory &amp; ZRAM Diet (5 items + limit)</string>
     <string name="section_memory_desc">Fine-tune every VM, ZRAM, freezer, and cached process limit individually for 12GB RAM.</string>
 
@@ -89,14 +87,13 @@
     <string name="max_cached_chip_32">32 (AOSP)</string>
     <string name="max_cached_chip_48">48</string>
     <string name="max_cached_chip_64">64</string>
-    <string name="max_cached_chip_default">Stock (80)</string>
+    <string name="max_cached_chip_default">Default</string>
 
-    <!-- Section 3: Thermal, Display, Doze & Persistence -->
     <string name="section_extra_title">Thermal, app_opt, Display &amp; Doze (10 items)</string>
     <string name="section_extra_desc">Independently toggle thermal relaxation, app_opt unlocks, 60Hz/90Hz SF props, AOSP Doze, and watchdog.</string>
 
     <string name="feat_thermal_title">Room-temp CPU cap relaxation</string>
-    <string name="feat_thermal_desc">Relaxes only 10°C/36°C caps in thermal.conf. Hardware protection, Tj 85°C, >=42°C steps, and charging thermals remain intact.</string>
+    <string name="feat_thermal_desc">Relaxes CPU limits and raises the 36, 38 and 40°C thresholds by 1°C each. Changes are rejected if any threshold at or above 42°C differs.</string>
 
     <string name="feat_app_opt_cpu_title">Unlock room-temp app CPU caps</string>
     <string name="feat_app_opt_cpu_desc">Unlocks 2.3/2.4GHz room-temp limits in app_opt_config-fuji.xml (keeps 45°C thermal protection). Requires soft reboot.</string>
@@ -105,7 +102,7 @@
     <string name="feat_app_opt_rr_desc">Raises base app refresh-rate limit from 90Hz to 120Hz to avoid 120Hz/90Hz switch jank. Requires soft reboot.</string>
 
     <string name="feat_60hz_guard_title">60Hz video 1Hz-drop guard</string>
-    <string name="feat_60hz_guard_desc">Syncs min_refresh_rate=60.0 only while in 60Hz mode to prevent 1080p60 video frame drops.</string>
+    <string name="feat_60hz_guard_desc">At 60Hz, sets the minimum to 60Hz if unset or zero. Restores the previous value on release unless another app changed it.</string>
 
     <string name="feat_sf_60hz_dur_title">60Hz SF frame duration</string>
     <string name="feat_sf_60hz_dur_desc">Shortens 60Hz SF duration (dynamic_duration.*.60) from 23.6ms to 15.6ms. Requires soft reboot.</string>
@@ -123,14 +120,13 @@
     <string name="feat_sleep_notif_desc">Replaces M08’s aggressive 60s Deep Doze timers with standard AOSP timings (~64m stillness, 15m max Light Doze).</string>
 
     <string name="feat_soft_reboot_keep_title">Persist across soft reboot</string>
-    <string name="feat_soft_reboot_keep_desc">Runs lightweight watchdog to keep tuning after soft reboots (always clears on full reboot).</string>
+    <string name="feat_soft_reboot_keep_desc">Reapplies tuning after a soft reboot or kernel setting reset. The 60Hz guard runs independently.</string>
 
-    <!-- Section 4: ART Pre-optimization -->
     <string name="section_art_title">ART Pre-optimization</string>
     <string name="section_art_desc">Pre-compiles unoptimized (verify) apps to native code for faster launches and smoother scrolling.</string>
     <string name="art_stats_loading">Counting ART compilation status…</string>
     <string name="art_stats_format">Optimized (speed / speed-profile): %1$d / Unoptimized (verify): %2$d</string>
-    <string name="art_stats_unavailable">Available after root connection</string>
+    <string name="art_stats_unavailable">ART statistics unavailable</string>
     <string name="btn_art_bg_dexopt">Recommended ART Optimize (bg-dexopt)</string>
     <string name="btn_art_speed_profile">Compile All (speed-profile)</string>
     <string name="btn_art_cancel">Cancel optimization</string>
@@ -143,14 +139,13 @@
     <string name="art_progress_detail_count">Processed: %1$d (Compiled: %2$d, Skipped: %3$d)</string>
     <string name="art_progress_pkg">Current: %1$s</string>
     <string name="art_progress_elapsed">%1$d:%2$02d</string>
-    <string name="art_cancelling">Sending cancel request…</string>
+    <string name="art_cancelling">Cancelling…</string>
     <string name="art_cancelled_format">ART optimization cancelled (%1$ds, processed %2$d)</string>
     <string name="art_done_format">ART optimization finished (%1$ds / Compiled: %2$d, Skipped: %3$d / Optimized total: %4$d → %5$d)</string>
     <string name="art_failed_format">ART optimization failed: %1$s</string>
 
-    <!-- Section 5: Per-package Bloatware Manager (29 packages) -->
     <string name="section_bloat_title">Per-package Bloatware Manager (29 packages)</string>
-    <string name="section_bloat_desc">Toggle each package individually (ON = disabled, OFF = restored). Telephony, FeliCa, KamiFG excluded; active default home is protected.</string>
+    <string name="section_bloat_desc">Applies only to user 0. Turn on to disable a package and off to enable it again. The default home app is protected.</string>
 
     <string name="pkg_fcnt_aicore">Disable FCNT AI Core</string>
     <string name="pkg_fcnt_createwithai">Disable FCNT Create with AI</string>
@@ -185,12 +180,11 @@
     <string name="bloat_locked_default_home">Protected: currently set as default home launcher</string>
     <string name="bloat_not_installed">Not installed on this device</string>
 
-    <!-- Section 6: Log & Dialogs -->
     <string name="section_log_title">Execution log</string>
     <string name="log_empty">No logs yet.</string>
 
     <string name="dialog_soft_reboot_title">Run soft reboot?</string>
-    <string name="dialog_soft_reboot_msg">Restarts SurfaceFlinger and Android framework only (~10–20s). KernelSU root and tuning remain active.</string>
+    <string name="dialog_soft_reboot_msg">Restarts SurfaceFlinger and the Android framework. Save your work first.</string>
     <string name="dialog_art_full_title">Run full speed-profile compilation?</string>
     <string name="dialog_art_full_msg">Pre-compiles all apps using profiles. This typically takes 1–3 minutes and may briefly warm the device.</string>
     <string name="dialog_cancel">Cancel</string>
@@ -201,5 +195,25 @@
     <string name="toast_bloat_updated">Resident app state updated</string>
     <string name="toast_bloat_blocked_home">Cannot disable the active default home launcher</string>
     <string name="toast_action_failed">Action failed: %1$s</string>
-    <string name="footer_safety_note">Full reboot safely clears all module effects (no system partition writes)</string>
+    <string name="footer_safety_note">Persistent settings survive reboots. Use Restore all settings before removal.</string>
+    <string name="value_installed">Installed</string>
+    <string name="value_auto">Auto</string>
+    <string name="guard_locked">Locked at 60Hz</string>
+    <string name="guard_waiting">Standby (%1$s / min %2$s)</string>
+    <string name="memory_format">Free %1$sG / ZRAM %2$sG</string>
+    <string name="btn_expand_bloat">Show 29 apps</string>
+    <string name="btn_collapse_bloat">Hide apps</string>
+    <string name="btn_restore">Restore all settings</string>
+    <string name="status_busy_reboot">Requesting a soft reboot…</string>
+    <string name="status_busy_restore">Restoring settings…</string>
+    <string name="status_paused_title">Automatic tuning paused</string>
+    <string name="status_paused_msg">Switches show saved preferences. Tap Reapply or change a setting to resume tuning.</string>
+    <string name="dialog_restore_msg">Pause automatic tuning and restore saved system values. This leaves external changes, settings without a previous snapshot, disabled packages and ART optimizations intact. Your preferences are saved. Soft reboot to refresh display settings.</string>
+    <string name="toast_restored">Settings restored. Automatic tuning paused.</string>
+    <string name="toast_partial_failure">%1$s operations failed. Check the log for details.</string>
+    <string name="exit_code">Exit code %1$d</string>
+    <string name="timeout">Operation timed out</string>
+    <string name="art_cancel_failed">Could not confirm cancellation. Check the ART result.</string>
+    <string name="art_abnormal">ART optimization had %1$d failures and %2$d cancellations</string>
+    <string name="art_done_no_stats">ART finished (%1$d compiled, %2$d skipped). Before and after totals unavailable.</string>
 </resources>

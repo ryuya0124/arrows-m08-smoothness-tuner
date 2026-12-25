@@ -10,7 +10,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -63,15 +64,13 @@ public final class RootShell {
 
     static Result runProcess(ProcessBuilder builder, long timeoutMs) {
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        return executeProcess(builder, timeoutMs, "m08-su-reader", process -> {
+        return executeProcess(builder, timeoutMs, "m08-su-reader", (process, accepting) -> {
             try (InputStream input = process.getInputStream()) {
                 byte[] chunk = new byte[4096];
                 int read;
-                while ((read = input.read(chunk)) != -1) {
+                while ((read = input.read(chunk)) != -1 && accepting.get()) {
                     buffer.write(chunk, 0, read);
                 }
-            } catch (IOException ignored) {
-                // プロセス終了時のストリームクローズは無視する。
             }
         }, () -> new String(buffer.toByteArray(), StandardCharsets.UTF_8));
     }
@@ -85,50 +84,70 @@ public final class RootShell {
 
     static Result runStreamingProcess(ProcessBuilder builder, long timeoutMs, LineListener listener) {
         Deque<String> tailLines = new ArrayDeque<>(32);
-        return executeProcess(builder, timeoutMs, "m08-su-stream", process -> {
+        return executeProcess(builder, timeoutMs, "m08-su-stream", (process, accepting) -> {
             try (InputStream input = process.getInputStream();
                  BufferedReader reader = new BufferedReader(new InputStreamReader(input, StandardCharsets.UTF_8))) {
                 String line;
-                while ((line = reader.readLine()) != null) {
+                while (accepting.get() && (line = reader.readLine()) != null) {
                     synchronized (tailLines) {
                         if (tailLines.size() >= 30) {
                             tailLines.removeFirst();
                         }
                         tailLines.addLast(line);
                     }
-                    if (listener != null) {
+                    if (listener != null && accepting.get()) {
                         listener.onLine(line);
                     }
                 }
-            } catch (IOException ignored) {
-                // プロセス終了時のストリームクローズは無視する。
             }
         }, () -> joinTail(tailLines));
+    }
+
+    private interface OutputReader {
+        void read(Process process, AtomicBoolean accepting) throws IOException;
     }
 
     private static Result executeProcess(
             ProcessBuilder builder,
             long timeoutMs,
             String readerName,
-            Consumer<Process> readOutput,
+            OutputReader readOutput,
             Supplier<String> getOutput
     ) {
         Process process = null;
+        Thread readerThread = null;
+        AtomicBoolean accepting = new AtomicBoolean(true);
+        AtomicReference<Exception> readerError = new AtomicReference<>();
         try {
             builder.redirectErrorStream(true);
             process = builder.start();
             closeQuietly(process.getOutputStream());
 
             Process child = process;
-            Thread readerThread = new Thread(() -> readOutput.accept(child), readerName);
+            readerThread = new Thread(() -> {
+                try {
+                    readOutput.read(child, accepting);
+                } catch (IOException | RuntimeException error) {
+                    readerError.set(error);
+                }
+            }, readerName);
+            readerThread.setDaemon(true);
             readerThread.start();
 
             boolean finished = process.waitFor(timeoutMs, TimeUnit.MILLISECONDS);
             if (!finished) {
+                accepting.set(false);
                 process.destroyForcibly();
             }
             readerThread.join(finished ? 2000L : 1000L);
-            return new Result(finished ? process.exitValue() : -1, getOutput.get(), !finished);
+            accepting.set(false);
+            if (!finished || readerThread.isAlive()) {
+                return new Result(-1, getOutput.get(), true);
+            }
+            if (readerError.get() != null) {
+                return new Result(-1, readerError.get().toString(), false);
+            }
+            return new Result(process.exitValue(), getOutput.get(), false);
         } catch (Exception e) {
             if (e instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -136,6 +155,10 @@ public final class RootShell {
             String message = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
             return new Result(-1, message, false);
         } finally {
+            accepting.set(false);
+            if (readerThread != null && readerThread.isAlive()) {
+                readerThread.interrupt();
+            }
             if (process != null) {
                 if (process.isAlive()) {
                     process.destroyForcibly();

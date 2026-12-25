@@ -15,8 +15,17 @@ android {
         applicationId 'net.ryuya_dev.m08tuner'
         minSdk 35
         targetSdk 36
-        versionCode 232
-        versionName '2.3.2'
+        versionCode 233
+        versionName '2.3.3'
+    }
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+    packaging {
+        resources {
+            excludes += ['DebugProbesKt.bin', 'kotlin/**/*.kotlin_builtins']
+        }
     }
     androidResources {
         localeFilters += ['ja', 'en']
@@ -33,6 +42,9 @@ android {
     }
     buildTypes {
         release {
+            vcsInfo {
+                include = false
+            }
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'

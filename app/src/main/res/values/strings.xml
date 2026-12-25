@@ -3,7 +3,7 @@
     <string name="app_name">M08 Smoothness Tuner</string>
     <string name="brand">arrows Alpha (M08)</string>
     <string name="headline">Smoothness Tuner</string>
-    <string name="intro">CPU・メモリ・サーマル・60Hz/90Hz 表示・通知・ART 最適化・常駐アプリ（29 パッケージ）まで、すべての項目を 1 つずつ個別 ON/OFF できます。</string>
+    <string name="intro">CPU・メモリ・表示などの 20 項目とキャッシュ上限を調整できます。ART 最適化と常駐アプリ 29 件の管理にも対応しています。</string>
 
     <string name="status_label">現在の状態</string>
     <string name="status_loading_title">端末状態を確認中…</string>
@@ -15,7 +15,7 @@
     <string name="status_no_module_title">モジュールが未導入です</string>
     <string name="status_no_module_msg">m08_smooth_tune モジュールを KernelSU へ導入するとチューニング項目を切り替えられます（ART / 常駐管理は単独利用可）。</string>
     <string name="status_module_disabled_title">モジュールが無効化されています</string>
-    <string name="status_module_disabled_msg">KernelSU Manager で m08_smooth_tune を有効化してから再適用してください。</string>
+    <string name="status_module_disabled_msg">再適用には KernelSU で有効化が必要です。削除前に「全設定復元」で永続設定を戻せます。</string>
     <string name="status_busy_applying">設定を適用中…</string>
     <string name="status_busy_bloat">常駐アプリの状態を変更中…</string>
     <string name="status_busy_art">ART 事前最適化を実行中…</string>
@@ -27,11 +27,11 @@
     <string name="btn_soft_reboot_short">再起動</string>
     <string name="btn_trim_memory">キャッシュプロセスを今すぐ整理</string>
 
-    <string name="soft_reboot_notice_title">ソフトリブートで反映される項目を変更しました</string>
-    <string name="soft_reboot_notice_msg">app_opt や SurfaceFlinger タイミングの変更はソフトリブート後に有効になります（root と設定は維持されます）。</string>
+    <string name="soft_reboot_notice_title">表示設定の反映にはソフトリブートが必要です</string>
+    <string name="soft_reboot_notice_msg">app_opt や SurfaceFlinger の設定を読み直します。</string>
 
     <string name="label_module">モジュール</string>
-    <string name="label_watchdog">ソフトリブート監視</string>
+    <string name="label_watchdog">自動監視</string>
     <string name="label_back_temp">背面温度</string>
     <string name="label_cpu_max">CPU 上限 (L/M/B)</string>
     <string name="label_60hz_guard">60Hz ガード</string>
@@ -89,14 +89,14 @@
     <string name="max_cached_chip_32">32 (推奨)</string>
     <string name="max_cached_chip_48">48</string>
     <string name="max_cached_chip_64">64</string>
-    <string name="max_cached_chip_default">標準 (80)</string>
+    <string name="max_cached_chip_default">標準</string>
 
     <!-- セクション 3: サーマル・表示・通知・維持 -->
     <string name="section_extra_title">サーマル・app_opt・表示・通知・維持（10 項目）</string>
     <string name="section_extra_desc">サーマル緩和、app_opt 制限解除、60Hz/90Hz 描画最適化、AOSP 通知 Doze、ソフトリブート維持を個別に切り替えられます。</string>
 
     <string name="feat_thermal_title">常温 CPU サーマルキャップ緩和</string>
-    <string name="feat_thermal_desc">thermal.conf の常温 10℃/36℃ 制限のみ緩和（HW 保護・Tj 85℃・42℃以上の段階制御・充電保護は完全維持）。</string>
+    <string name="feat_thermal_desc">常温時の CPU 制限を緩和し、36・38・40℃ のしきい値を各 1℃ 引き上げます。42℃ 以上のしきい値が元の設定と異なる場合は適用しません。</string>
 
     <string name="feat_app_opt_cpu_title">常温アプリ CPU キャップ解除</string>
     <string name="feat_app_opt_cpu_desc">app_opt_config-fuji.xml の常温 2.3/2.4GHz 制限を解除（45℃以上の高温制限は維持）。※ソフトリブート後に反映</string>
@@ -105,7 +105,7 @@
     <string name="feat_app_opt_rr_desc">一般アプリの 90Hz 上限を 120Hz 化し、120Hz⇄90Hz の不要な切替カクつきを抑えます。※ソフトリブート後に反映</string>
 
     <string name="feat_60hz_guard_title">60Hz 動画 1Hz 誤切替ガード</string>
-    <string name="feat_60hz_guard_desc">60Hz 設定時のみ min_refresh_rate=60.0 を自動同期し、YouTube 1080p60 等のコマ落ちを防ぎます。</string>
+    <string name="feat_60hz_guard_desc">60Hz 選択時に最低レートが未設定または 0 なら 60Hz に固定します。解除時は他の変更を残し、管理中の値だけを復元します。</string>
 
     <string name="feat_sf_60hz_dur_title">60Hz SF 描画期限短縮</string>
     <string name="feat_sf_60hz_dur_desc">60Hz 描画期限（dynamic_duration.*.60）を 23.6ms→15.6ms へ短縮します。※ソフトリブート後に反映</string>
@@ -123,14 +123,14 @@
     <string name="feat_sleep_notif_desc">M08 独自の 60 秒即 Deep Doze を AOSP 標準タイマー（静止約 64 分後・Light 最大 15 分）へ正常化します。</string>
 
     <string name="feat_soft_reboot_keep_title">ソフトリブート後の自動維持</string>
-    <string name="feat_soft_reboot_keep_desc">超軽量ウォッチドッグでソフトリブート後も設定を維持します（フルリブート時は必ず解除されます）。</string>
+    <string name="feat_soft_reboot_keep_desc">ソフトリブート後やカーネル設定のリセット時に自動で再適用します。60Hz ガードは独立して動作します。</string>
 
     <!-- セクション 4: ART 事前最適化 -->
     <string name="section_art_title">ART 事前最適化</string>
     <string name="section_art_desc">未コンパイル（verify）のアプリをネイティブコードへ事前最適化し、アプリ起動とスクロールの引っかかりを減らします。</string>
     <string name="art_stats_loading">ART コンパイル状態を集計中…</string>
     <string name="art_stats_format">最適化済み (speed / speed-profile): %1$d 件 / 未最適化 (verify): %2$d 件</string>
-    <string name="art_stats_unavailable">root 接続後に集計されます</string>
+    <string name="art_stats_unavailable">ART の集計結果を取得できません</string>
     <string name="btn_art_bg_dexopt">推奨 ART 最適化 (bg-dexopt)</string>
     <string name="btn_art_speed_profile">全アプリ speed-profile 実行</string>
     <string name="btn_art_cancel">最適化をキャンセル</string>
@@ -143,14 +143,14 @@
     <string name="art_progress_detail_count">処理済み: %1$d 件（最適化: %2$d / スキップ: %3$d）</string>
     <string name="art_progress_pkg">処理中: %1$s</string>
     <string name="art_progress_elapsed">%1$d:%2$02d</string>
-    <string name="art_cancelling">キャンセルを送信しました…</string>
+    <string name="art_cancelling">キャンセル処理中…</string>
     <string name="art_cancelled_format">ART 最適化をキャンセルしました（%1$d 秒・処理済み %2$d 件）</string>
     <string name="art_done_format">ART 最適化が完了しました（%1$d 秒 / 最適化: %2$d 件・スキップ: %3$d 件 / 最適化済み総数: %4$d → %5$d 件）</string>
     <string name="art_failed_format">ART 最適化がエラーで終了しました: %1$s</string>
 
     <!-- セクション 5: 常駐アプリ個別管理（全 29 パッケージ個別 ON/OFF） -->
     <string name="section_bloat_title">常駐アプリ個別管理（全 29 パッケージ）</string>
-    <string name="section_bloat_desc">ON で対象パッケージを無効化、OFF でいつでも復元できます。1 パッケージずつ個別に制御できます（通話・FeliCa・KamiFG は対象外・使用中ホームは自動保護）。</string>
+    <string name="section_bloat_desc">ユーザー 0 のみが対象です。ON で無効化、OFF で再有効化します。既定のホームは保護されます。</string>
 
     <string name="pkg_fcnt_aicore">FCNT AI Core を無効化</string>
     <string name="pkg_fcnt_createwithai">FCNT Create with AI を無効化</string>
@@ -190,7 +190,7 @@
     <string name="log_empty">まだログがありません。</string>
 
     <string name="dialog_soft_reboot_title">ソフトリブートを実行しますか？</string>
-    <string name="dialog_soft_reboot_msg">SurfaceFlinger と Android フレームワークのみ再起動します。約 10〜20 秒で復帰し、KernelSU root とチューニングは維持されます。</string>
+    <string name="dialog_soft_reboot_msg">SurfaceFlinger と Android フレームワークを再起動します。作業中の内容を保存してください。</string>
     <string name="dialog_art_full_title">全アプリの speed-profile 最適化を実行しますか？</string>
     <string name="dialog_art_full_msg">全パッケージの事前最適化を行います。通常 1〜3 分かかり、処理中は端末が少し温かくなることがあります。</string>
     <string name="dialog_cancel">キャンセル</string>
@@ -201,5 +201,25 @@
     <string name="toast_bloat_updated">常駐アプリの状態を更新しました</string>
     <string name="toast_bloat_blocked_home">使用中のデフォルトホームは無効化できません</string>
     <string name="toast_action_failed">操作に失敗しました: %1$s</string>
-    <string name="footer_safety_note">フルリブート時はモジュール効果が初期化され安全に復旧できます（システム領域は改変しません）</string>
+    <string name="footer_safety_note">再起動後も永続設定は残ります。削除前に「全設定復元」を実行してください。</string>
+    <string name="value_installed">導入済み</string>
+    <string name="value_auto">自動</string>
+    <string name="guard_locked">60Hz 固定中</string>
+    <string name="guard_waiting">待機中（%1$s / 最低 %2$s）</string>
+    <string name="memory_format">空き %1$sG / ZRAM %2$sG</string>
+    <string name="btn_expand_bloat">29 件のアプリを表示</string>
+    <string name="btn_collapse_bloat">一覧を閉じる</string>
+    <string name="btn_restore">全設定復元</string>
+    <string name="status_busy_reboot">ソフトリブートを要求中…</string>
+    <string name="status_busy_restore">設定を復元中…</string>
+    <string name="status_paused_title">自動適用を停止中</string>
+    <string name="status_paused_msg">スイッチには保存済みの設定を表示しています。「今すぐ再適用」または設定変更で再開します。</string>
+    <string name="dialog_restore_msg">自動適用を停止し、変更前の永続設定を復元します。他のアプリが変更した値、旧版で変更前の値を記録していない項目、常駐アプリの無効化と ART 最適化は対象外です。保存した選択は残ります。表示設定の反映にはソフトリブートが必要です。</string>
+    <string name="toast_restored">設定を復元し、自動適用を停止しました</string>
+    <string name="toast_partial_failure">%1$s 件の処理に失敗しました。実行ログを確認してください。</string>
+    <string name="exit_code">終了コード %1$d</string>
+    <string name="timeout">処理がタイムアウトしました</string>
+    <string name="art_cancel_failed">ART の中断を確認できませんでした。実行結果を確認してください。</string>
+    <string name="art_abnormal">ART 最適化で失敗 %1$d 件、中断 %2$d 件</string>
+    <string name="art_done_no_stats">ART 最適化完了（最適化 %1$d 件、スキップ %2$d 件）。前後の総数は取得できませんでした。</string>
 </resources>

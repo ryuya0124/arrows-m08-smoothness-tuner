@@ -1,7 +1,8 @@
 #!/system/bin/sh
 # KernelSU / Magisk インストール時の確認と権限設定スクリプト
 
-ui_print "- arrows M08 Smoothness Tuner (v2.0.0)"
+VERSION=$(sed -n 's/^version=//p' "$MODPATH/module.prop")
+ui_print "- arrows M08 Smoothness Tuner ($VERSION)"
 
 PLATFORM=$(getprop ro.board.platform)
 MODEL=$(getprop ro.product.model)
@@ -16,6 +17,8 @@ set_perm_recursive "$MODPATH" 0 0 0755 0644
 set_perm "$MODPATH/apply.sh" 0 0 0755
 set_perm "$MODPATH/watch.sh" 0 0 0755
 set_perm "$MODPATH/service.sh" 0 0 0755
+set_perm "$MODPATH/post-fs-data.sh" 0 0 0755
+set_perm "$MODPATH/late-load.sh" 0 0 0755
 set_perm "$MODPATH/action.sh" 0 0 0755
 set_perm "$MODPATH/uninstall.sh" 0 0 0755
 

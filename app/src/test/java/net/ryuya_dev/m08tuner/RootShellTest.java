@@ -9,6 +9,9 @@ import org.junit.Test;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class RootShellTest {
     private static final long TIMEOUT_MS = 3_000L;
@@ -69,5 +72,39 @@ public class RootShellTest {
         assertTrue(result.timedOut);
         assertFalse(result.isSuccess());
         assertEquals(-1, result.exitCode);
+    }
+
+    @Test(timeout = 6000L)
+    public void unfinishedReaderFailsAndSuppressesSubsequentLines() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch ended = new CountDownLatch(1);
+        RootShell.Result result = RootShell.runStreamingProcess(
+                new ProcessBuilder("sh", "-c", "printf 'first\\nsecond\\n'"), TIMEOUT_MS, line -> {
+                    calls.incrementAndGet();
+                    try {
+                        release.await(4, TimeUnit.SECONDS);
+                    } catch (InterruptedException ignored) {
+                        // 読み取りタイムアウトによる割り込みを許可する。
+                    } finally {
+                        ended.countDown();
+                    }
+                });
+        release.countDown();
+        assertTimedOut(result);
+        assertTrue(ended.await(1, TimeUnit.SECONDS));
+        Thread.sleep(100);
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    public void callbackFailureDoesNotReturnSuccess() {
+        RootShell.Result result = RootShell.runStreamingProcess(
+                new ProcessBuilder("sh", "-c", "echo first"), TIMEOUT_MS, line -> {
+                    throw new IllegalStateException("reader");
+                });
+        assertFalse(result.isSuccess());
+        assertFalse(result.timedOut);
+        assertTrue(result.output.contains("reader"));
     }
 }

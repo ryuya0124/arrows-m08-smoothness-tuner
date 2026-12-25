@@ -2,6 +2,7 @@
 """arrows M08 Smoothness Tuner の KernelSU モジュール ZIP・設定 APK・SHA256SUMS.txt を生成する。"""
 
 from hashlib import sha256
+import json
 from pathlib import Path
 import shutil
 import zipfile
@@ -25,6 +26,20 @@ def read_prop(prop_path: Path, key: str) -> str:
     raise SystemExit(f"missing {key} in {prop_path}")
 
 
+def verify_apk(apk: Path, version: str, code: int) -> None:
+    """対象 APK の出力メタデータを照合し、旧版の混入を防ぐ。"""
+    metadata = apk.with_name("output-metadata.json")
+    try:
+        data = json.loads(metadata.read_text(encoding="utf-8"))
+        matches = [item for item in data["elements"] if item["outputFile"] == apk.name]
+        if (len(matches) == 1 and matches[0]["versionCode"] == code
+                and "v" + matches[0]["versionName"] == version):
+            return
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise SystemExit(f"{metadata} を確認できません: {error}") from error
+    raise SystemExit(f"{apk.name} と module.prop の版が一致しません（期待値 {version} / {code}）")
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[1]
     mod_dir = root / "module"
@@ -32,6 +47,10 @@ def main() -> None:
     dist_dir.mkdir(exist_ok=True)
 
     version = read_prop(mod_dir / "module.prop", "version")
+    apk_src = root / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+    include_apk = apk_src.is_file()
+    if include_apk:
+        verify_apk(apk_src, version, int(read_prop(mod_dir / "module.prop", "versionCode")))
     zip_name = f"arrows-m08-smoothness-tuner-{version}.zip"
     zip_path = dist_dir / zip_name
 
@@ -42,7 +61,7 @@ def main() -> None:
         info = zipfile.ZipInfo(arcname, date_time=fixed_time)
         info.compress_type = zipfile.ZIP_DEFLATED
         info.external_attr = (mode & 0xFFFF) << 16
-        zf.writestr(info, data)
+        zf.writestr(info, data, compresslevel=9)
 
     with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
         add_bytes(zf, "META-INF/com/google/android/update-binary", UPDATE_BINARY.encode("utf-8"), 0o755)
@@ -60,8 +79,7 @@ def main() -> None:
     print(f"ZIP: {zip_path} {zip_digest}")
 
     # 署名済みリリース APK が存在する場合は dist へ配置して SHA256SUMS.txt へ含める
-    apk_src = root / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
-    if apk_src.is_file():
+    if include_apk:
         apk_name = f"arrows-m08-smoothness-tuner-{version}-release.apk"
         apk_dst = dist_dir / apk_name
         shutil.copy2(apk_src, apk_dst)

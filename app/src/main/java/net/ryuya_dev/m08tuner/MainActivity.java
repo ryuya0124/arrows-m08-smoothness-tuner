@@ -26,33 +26,21 @@ import com.google.android.material.textview.MaterialTextView;
 
 import java.util.HashMap;
 import java.util.Map;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.RejectedExecutionException;
 
 /**
  * M08 Smoothness Tuner のメイン設定画面。
  * 既存・追加の全チューニング、ART 事前最適化（リアルタイム進捗付き）、常駐ブロートウェアを個別に制御する。
  */
-public final class MainActivity extends AppCompatActivity {
-
-    private final TunerRepository repository = new TunerRepository();
-    private final ExecutorService controlExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService artExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService cancelExecutor = Executors.newSingleThreadExecutor();
+public final class MainActivity extends AppCompatActivity implements TunerSession.Listener {
+    private final TunerSession session = TunerSession.INSTANCE;
+    private boolean bloatExpanded;
+    private boolean firstStart;
+    private boolean snapshotRendered;
 
     private final Map<String, RowHolder> featureRows = new HashMap<>();
     private final Map<String, RowHolder> bloatRows = new HashMap<>();
 
-    private TunerRepository.Snapshot latestSnapshot = new TunerRepository.Snapshot();
-    private TunerRepository.ArtStats latestArtStats = new TunerRepository.ArtStats(false, 0, 0);
-    private TunerRepository.ArtCancelHandle activeArtCancelHandle = null;
-
-    private boolean suppressSwitchEvents = false;
-    private boolean snapshotLoaded = false;
-    private boolean controlBusy = false;
-    private boolean artBusy = false;
-    private boolean softRebootSuggested = false;
+    private boolean suppressSwitchEvents;
 
     private ImageView statusIcon;
     private MaterialTextView statusTitle;
@@ -112,10 +100,31 @@ public final class MainActivity extends AppCompatActivity {
         setupInsets();
         setupVersionBadge();
         buildFeatureRows();
-        buildBloatRows();
         setupActions();
+        firstStart = savedInstanceState == null;
+        if (savedInstanceState != null && savedInstanceState.getBoolean("bloatExpanded")) {
+            showBloatRows(true);
+        }
+    }
 
-        refreshAll(true);
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putBoolean("bloatExpanded", bloatExpanded);
+        super.onSaveInstanceState(state);
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        session.attach(this);
+        if (!session.loaded || (firstStart && !session.artBusy())) session.refresh();
+        firstStart = false;
+    }
+
+    @Override
+    protected void onStop() {
+        session.detach(this);
+        super.onStop();
     }
 
     @Override
@@ -130,55 +139,40 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     @Override
-    protected void onDestroy() {
-        super.onDestroy();
-        controlExecutor.shutdownNow();
-        artExecutor.shutdownNow();
-        cancelExecutor.shutdownNow();
-    }
+    public void onControlChanged() {
+        boolean busy = session.busyMessage != 0;
+        statusProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
+        if (session.loaded && (!busy || !snapshotRendered)) {
+            renderSnapshot(session.snapshot);
+            snapshotRendered = true;
+        } else {
+            updateInteractiveStates();
+            updateArtButtons();
+        }
+        if (busy) statusMessage.setText(session.busyMessage);
 
-    private boolean isActivityInactive() {
-        return isFinishing() || isDestroyed();
-    }
-
-    private void runOnUiIfActive(Runnable action) {
-        if (isActivityInactive()) {
+        RootShell.Result result = session.controlResult;
+        if (result == null) return;
+        session.controlResult = null;
+        String message;
+        if (!result.isSuccess()) {
+            if (result.output.contains("BLOCKED_HOME")) {
+                message = getString(R.string.toast_bloat_blocked_home);
+            } else if (result.output.startsWith("failures=")) {
+                message = getString(R.string.toast_partial_failure, result.output.substring(9).trim());
+            } else {
+                String reason = result.timedOut ? getString(R.string.timeout)
+                        : result.output.trim().isEmpty() ? getString(R.string.exit_code, result.exitCode) : result.output.trim();
+                message = getString(R.string.toast_action_failed, reason);
+            }
+        } else if (session.successMessage == R.string.toast_trim_done) {
+            message = getString(R.string.toast_trim_done, memoryText(session.snapshot));
+        } else if (session.successMessage != 0) {
+            message = getString(session.successMessage);
+        } else {
             return;
         }
-        runOnUiThread(() -> {
-            if (isActivityInactive()) {
-                return;
-            }
-            action.run();
-        });
-    }
-
-    private boolean executeSafely(ExecutorService executor, Runnable task) {
-        if (isActivityInactive() || executor.isShutdown()) {
-            return false;
-        }
-        try {
-            executor.execute(task);
-            return true;
-        } catch (RejectedExecutionException ignored) {
-            return false;
-        }
-    }
-
-    private void startControlTask(int messageRes, Runnable task) {
-        // 完了通知はメインスレッドで受けるため、投入が成功してから操作を無効にする。
-        if (executeSafely(controlExecutor, task)) {
-            setControlBusy(true, getString(messageRes));
-        } else if (snapshotLoaded && !isActivityInactive()) {
-            renderSnapshot(latestSnapshot);
-        }
-    }
-
-    private void finishControlTask(TunerRepository.Snapshot snapshot) {
-        latestSnapshot = snapshot;
-        snapshotLoaded = true;
-        setControlBusy(false, null);
-        renderSnapshot(snapshot);
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show();
     }
 
     private void bindViews() {
@@ -227,8 +221,9 @@ public final class MainActivity extends AppCompatActivity {
 
         // ステータスバーの余白を root に適用し、スクロール内容の重なりを防ぐ
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
-            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            view.setPadding(baseRootLeft, baseRootTop + bars.top, baseRootRight, baseRootBottom);
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout());
+            view.setPadding(baseRootLeft + bars.left, baseRootTop + bars.top, baseRootRight + bars.right, baseRootBottom);
             actionDock.setPadding(baseDockLeft, baseDockTop, baseDockRight, baseDockBottom + bars.bottom);
             return windowInsets;
         });
@@ -305,103 +300,58 @@ public final class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void showBloatRows(boolean expanded) {
+        bloatExpanded = expanded;
+        if (expanded && bloatRows.isEmpty()) {
+            buildBloatRows();
+            renderSnapshot(session.snapshot);
+        }
+        findViewById(R.id.bloatContainer).setVisibility(expanded ? View.VISIBLE : View.GONE);
+        ((MaterialButton) findViewById(R.id.bloatExpandButton)).setText(
+                expanded ? R.string.btn_collapse_bloat : R.string.btn_expand_bloat);
+    }
+
     private void setupActions() {
-        refreshButton.setOnClickListener(v -> refreshAll(true));
+        findViewById(R.id.bloatExpandButton).setOnClickListener(v -> showBloatRows(!bloatExpanded));
+        findViewById(R.id.restoreButton).setOnClickListener(v -> confirmRestore());
+        refreshButton.setOnClickListener(v -> session.refresh());
         reapplyButton.setOnClickListener(v -> runReapply());
         softRebootButton.setOnClickListener(v -> confirmSoftReboot());
         findViewById(R.id.bannerSoftRebootButton).setOnClickListener(v -> confirmSoftReboot());
-        artBgDexoptButton.setOnClickListener(v -> runArtOptimization(false));
+        artBgDexoptButton.setOnClickListener(v -> session.startArt(false));
         artSpeedProfileButton.setOnClickListener(v -> confirmFullArtOptimization());
-        artCancelButton.setOnClickListener(v -> cancelArtOptimization());
+        artCancelButton.setOnClickListener(v -> session.cancelArt());
         trimMemoryButton.setOnClickListener(v -> runTrimMemory());
         maxCachedChipGroup.setOnCheckedStateChangeListener((group, checkedIds) -> {
             if (suppressSwitchEvents || checkedIds.isEmpty()) {
                 return;
             }
             int selectedValue = chipIdToMaxCached(checkedIds.get(0));
-            if (selectedValue != latestSnapshot.maxCachedProcesses) {
+            if (selectedValue != session.snapshot.maxCachedProcesses) {
                 onMaxCachedSelected(selectedValue);
             }
         });
     }
 
-    private void refreshAll(boolean alsoLoadArtStats) {
-        if (controlBusy) {
-            return;
-        }
-        startControlTask(R.string.status_loading_title, () -> {
-            TunerRepository.Snapshot snapshot = repository.loadSnapshot();
-            runOnUiIfActive(() -> {
-                finishControlTask(snapshot);
-                if (alsoLoadArtStats && snapshot.rootAvailable && !artBusy) {
-                    refreshArtStatsAsync();
-                } else if (!snapshot.rootAvailable) {
-                    artStatsText.setText(R.string.art_stats_unavailable);
-                }
-            });
-        });
-    }
-
-    private void refreshArtStatsAsync() {
-        if (executeSafely(artExecutor, () -> {
-            TunerRepository.ArtStats stats = repository.loadArtStats();
-            runOnUiIfActive(() -> {
-                latestArtStats = stats;
-                renderArtStats(stats);
-            });
-        })) {
-            artStatsText.setText(R.string.art_stats_loading);
-        }
-    }
-
     private void onFeatureToggled(TunerRepository.FeatureSpec spec, boolean enabled) {
-        if (!snapshotLoaded || isActivityInactive()) {
+        if (!session.canApply()) {
+            renderSnapshot(session.snapshot);
             return;
         }
-        if (controlBusy || !latestSnapshot.rootAvailable || !latestSnapshot.moduleInstalled) {
-            renderSnapshot(latestSnapshot);
-            return;
-        }
-        Map<String, Boolean> currentCopy = new HashMap<>(latestSnapshot.featureEnabled);
-        int currentMaxCached = latestSnapshot.maxCachedProcesses;
-        startControlTask(R.string.status_busy_applying, () -> {
-            RootShell.Result result = repository.setFeatureEnabled(spec.key, enabled, currentCopy, currentMaxCached);
-            TunerRepository.Snapshot updated = repository.loadSnapshot();
-            runOnUiIfActive(() -> {
-                if (result.isSuccess()) {
-                    if (spec.requiresSoftReboot) {
-                        softRebootSuggested = true;
-                    }
-                    Toast.makeText(this, R.string.toast_applied, Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
-                }
-                finishControlTask(updated);
-            });
-        });
+        TunerRepository.Snapshot current = session.snapshot;
+        session.control(R.string.status_busy_applying, R.string.toast_applied, spec.requiresSoftReboot,
+                repository -> repository.setFeatureEnabled(spec.key, enabled,
+                        current.featureEnabled, current.maxCachedProcesses));
     }
 
     private void onMaxCachedSelected(int maxCached) {
-        if (!snapshotLoaded || isActivityInactive()) {
+        if (!session.canApply()) {
+            renderSnapshot(session.snapshot);
             return;
         }
-        if (controlBusy || !latestSnapshot.rootAvailable) {
-            renderSnapshot(latestSnapshot);
-            return;
-        }
-        Map<String, Boolean> currentCopy = new HashMap<>(latestSnapshot.featureEnabled);
-        startControlTask(R.string.status_busy_applying, () -> {
-            RootShell.Result result = repository.setMaxCachedProcesses(maxCached, currentCopy);
-            TunerRepository.Snapshot updated = repository.loadSnapshot();
-            runOnUiIfActive(() -> {
-                if (result.isSuccess()) {
-                    Toast.makeText(this, R.string.toast_applied, Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
-                }
-                finishControlTask(updated);
-            });
-        });
+        TunerRepository.Snapshot current = session.snapshot;
+        session.control(R.string.status_busy_applying, R.string.toast_applied, false,
+                repository -> repository.setMaxCachedProcesses(maxCached, current.featureEnabled));
     }
 
     private static int chipIdToMaxCached(int chipId) {
@@ -425,67 +375,41 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void onBloatToggled(TunerRepository.BloatPackageSpec spec, boolean disable) {
-        if (!snapshotLoaded || isActivityInactive()) {
+        if (session.busyMessage != 0 || !session.snapshot.rootAvailable) {
+            renderSnapshot(session.snapshot);
             return;
         }
-        if (controlBusy || !latestSnapshot.rootAvailable) {
-            renderSnapshot(latestSnapshot);
-            return;
-        }
-        startControlTask(R.string.status_busy_bloat, () -> {
-            RootShell.Result result = repository.setBloatPackageDisabled(spec.packageName, disable);
-            TunerRepository.Snapshot updated = repository.loadSnapshot();
-            runOnUiIfActive(() -> {
-                if (result.isSuccess()) {
-                    Toast.makeText(this, R.string.toast_bloat_updated, Toast.LENGTH_SHORT).show();
-                } else if (result.output.contains("BLOCKED_HOME")) {
-                    Toast.makeText(this, R.string.toast_bloat_blocked_home, Toast.LENGTH_LONG).show();
-                } else {
-                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
-                }
-                finishControlTask(updated);
-            });
-        });
+        session.control(R.string.status_busy_bloat, R.string.toast_bloat_updated, false,
+                repository -> repository.setBloatPackageDisabled(spec.packageName, disable));
     }
 
     private void runReapply() {
-        if (controlBusy || !latestSnapshot.rootAvailable || !latestSnapshot.moduleInstalled) {
-            return;
+        if (session.canApply()) {
+            session.control(R.string.status_busy_applying, R.string.toast_applied, session.snapshot.paused,
+                    TunerRepository::reapplyNow);
         }
-        startControlTask(R.string.status_busy_applying, () -> {
-            RootShell.Result result = repository.reapplyNow();
-            TunerRepository.Snapshot updated = repository.loadSnapshot();
-            runOnUiIfActive(() -> {
-                if (result.isSuccess()) {
-                    Toast.makeText(this, R.string.toast_applied, Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
-                }
-                finishControlTask(updated);
-            });
-        });
     }
 
     private void runTrimMemory() {
-        if (controlBusy || !latestSnapshot.rootAvailable) {
-            return;
+        if (session.snapshot.rootAvailable) {
+            session.control(R.string.status_busy_trim, R.string.toast_trim_done, false, TunerRepository::trimCachedMemory);
         }
-        startControlTask(R.string.status_busy_trim, () -> {
-            RootShell.Result result = repository.trimCachedMemory();
-            TunerRepository.Snapshot updated = repository.loadSnapshot();
-            runOnUiIfActive(() -> {
-                if (result.isSuccess()) {
-                    Toast.makeText(this, getString(R.string.toast_trim_done, updated.memoryText), Toast.LENGTH_LONG).show();
-                } else {
-                    Toast.makeText(this, getString(R.string.toast_action_failed, result.output), Toast.LENGTH_LONG).show();
-                }
-                finishControlTask(updated);
-            });
-        });
+    }
+
+    private void confirmRestore() {
+        if (!session.snapshot.supportsRestore || !session.snapshot.rootAvailable) return;
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.btn_restore)
+                .setMessage(R.string.dialog_restore_msg)
+                .setNegativeButton(R.string.dialog_cancel, null)
+                .setPositiveButton(R.string.btn_restore, (dialog, which) ->
+                        session.control(R.string.status_busy_restore, R.string.toast_restored, true,
+                                TunerRepository::restoreAll))
+                .show();
     }
 
     private void confirmSoftReboot() {
-        if (!latestSnapshot.rootAvailable) {
+        if (!session.snapshot.rootAvailable) {
             return;
         }
         new MaterialAlertDialogBuilder(this)
@@ -493,98 +417,65 @@ public final class MainActivity extends AppCompatActivity {
                 .setMessage(R.string.dialog_soft_reboot_msg)
                 .setNegativeButton(R.string.dialog_cancel, null)
                 .setPositiveButton(R.string.dialog_run, (dialog, which) -> {
-                    if (executeSafely(controlExecutor, repository::softReboot)) {
-                        softRebootSuggested = false;
-                        softRebootBanner.setVisibility(View.GONE);
-                    }
+                    session.control(R.string.status_busy_reboot, 0, false, TunerRepository::softReboot);
                 })
                 .show();
     }
 
     private void confirmFullArtOptimization() {
-        if (artBusy || !latestSnapshot.rootAvailable) {
+        if (session.artBusy() || !session.snapshot.rootAvailable) {
             return;
         }
         new MaterialAlertDialogBuilder(this)
                 .setTitle(R.string.dialog_art_full_title)
                 .setMessage(R.string.dialog_art_full_msg)
                 .setNegativeButton(R.string.dialog_cancel, null)
-                .setPositiveButton(R.string.dialog_run, (dialog, which) -> runArtOptimization(true))
+                .setPositiveButton(R.string.dialog_run, (dialog, which) -> session.startArt(true))
                 .show();
     }
 
-    private void cancelArtOptimization() {
-        TunerRepository.ArtCancelHandle handle = activeArtCancelHandle;
-        if (handle == null || !executeSafely(cancelExecutor, handle::requestCancel)) {
-            return;
+    @Override
+    public void onArtChanged() {
+        updateArtButtons();
+        if (session.statsLoading()) {
+            artStatsText.setText(R.string.art_stats_loading);
+        } else {
+            renderArtStats(session.stats);
         }
-        artCancelButton.setEnabled(false);
-        artProgressTitle.setText(R.string.art_cancelling);
+        artProgressPanel.setVisibility(session.artBusy() ? View.VISIBLE : View.GONE);
+        if (session.artBusy()) {
+            TunerRepository.ArtState state = session.artState();
+            artCancelButton.setEnabled(state == TunerRepository.ArtState.PREPARING
+                    || state == TunerRepository.ArtState.RUNNING);
+            renderArtProgress(session.progress);
+            if (state == TunerRepository.ArtState.CANCEL_REQUESTED || state == TunerRepository.ArtState.ABORTED) {
+                artProgressTitle.setText(R.string.art_cancelling);
+            }
+        }
+        if (session.artNotice) {
+            session.artNotice = false;
+            String summary = artSummary(session.lastArtResult);
+            Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
+            appendLogBanner(summary);
+        }
     }
 
-    private void runArtOptimization(boolean fullSpeedProfile) {
-        if (artBusy || !latestSnapshot.rootAvailable) {
-            return;
+    private String artSummary(TunerRepository.ArtRunResult result) {
+        if (result.cancelFailed) return getString(R.string.art_cancel_failed);
+        if (result.cancelled) return getString(R.string.art_cancelled_format, result.elapsedSeconds, result.processedCount);
+        if (!result.success) {
+            if (result.failedCount > 0) return getString(R.string.art_abnormal, result.failedCount, result.cancelledCount);
+            return getString(R.string.art_failed_format, result.output);
         }
-        TunerRepository.ArtCancelHandle cancelHandle = new TunerRepository.ArtCancelHandle(fullSpeedProfile);
-        TunerRepository.ArtStats beforeCopy = latestArtStats;
-        Runnable task = () -> {
-            TunerRepository.ArtRunResult result = repository.runArtOptimization(
-                    fullSpeedProfile,
-                    beforeCopy,
-                    progress -> runOnUiIfActive(() -> renderArtProgress(progress)),
-                    cancelHandle
-            );
-            runOnUiIfActive(() -> {
-                artBusy = false;
-                activeArtCancelHandle = null;
-                artProgressPanel.setVisibility(View.GONE);
-                latestArtStats = result.after;
-                updateArtButtons();
-                renderArtStats(result.after);
-                if (result.cancelled) {
-                    String summary = getString(
-                            R.string.art_cancelled_format,
-                            result.elapsedSeconds,
-                            result.processedCount
-                    );
-                    Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
-                    appendLogBanner(summary);
-                } else if (result.success) {
-                    String summary = getString(
-                            R.string.art_done_format,
-                            result.elapsedSeconds,
-                            result.performedCount,
-                            result.skippedCount,
-                            result.before.optimizedCount,
-                            result.after.optimizedCount
-                    );
-                    Toast.makeText(this, summary, Toast.LENGTH_LONG).show();
-                    appendLogBanner(summary);
-                } else {
-                    String err = getString(R.string.art_failed_format, result.output);
-                    Toast.makeText(this, err, Toast.LENGTH_LONG).show();
-                    appendLogBanner(err);
-                }
-            });
-        };
-        if (!executeSafely(artExecutor, task)) {
-            return;
+        if (!result.before.available || !result.after.available) {
+            return getString(R.string.art_done_no_stats, result.performedCount, result.skippedCount);
         }
-        artBusy = true;
-        activeArtCancelHandle = cancelHandle;
-        updateArtButtons();
-        artCancelButton.setEnabled(true);
-        artProgressPanel.setVisibility(View.VISIBLE);
-        artProgress.setIndeterminate(true);
-        artProgressTitle.setText(R.string.art_phase_preparing);
-        artProgressElapsed.setText(getString(R.string.art_progress_elapsed, 0, 0));
-        artProgressDetail.setText("");
-        artProgressPackage.setText("");
+        return getString(R.string.art_done_format, result.elapsedSeconds, result.performedCount,
+                result.skippedCount, result.before.optimizedCount, result.after.optimizedCount);
     }
 
     private void renderArtProgress(TunerRepository.ArtProgress progress) {
-        if (!artBusy || progress == null) {
+        if (!session.artBusy() || progress == null) {
             return;
         }
         long minutes = progress.elapsedSeconds / 60L;
@@ -592,6 +483,7 @@ public final class MainActivity extends AppCompatActivity {
         artProgressElapsed.setText(getString(R.string.art_progress_elapsed, minutes, seconds));
 
         int percent = progress.getPercent();
+        if (percent < 0 && !artProgress.isIndeterminate()) artProgress.setIndeterminate(true);
         switch (progress.phase) {
             case PREPARING:
                 artProgressTitle.setText(R.string.art_phase_preparing);
@@ -646,18 +538,24 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void appendLogBanner(String message) {
-        String existing = latestSnapshot.lastLog == null ? "" : latestSnapshot.lastLog;
+        String existing = session.snapshot.lastLog == null ? "" : session.snapshot.lastLog;
         String combined = message + (existing.isEmpty() ? "" : "\n---\n" + existing);
         logText.setText(combined);
     }
 
-    private void setControlBusy(boolean busy, String busyMessage) {
-        controlBusy = busy;
-        statusProgress.setVisibility(busy ? View.VISIBLE : View.GONE);
-        if (busy && busyMessage != null) {
-            statusMessage.setText(busyMessage);
+    private String guardText(TunerRepository.Snapshot snapshot) {
+        if (snapshot.paused || !Boolean.TRUE.equals(snapshot.featureEnabled.get(TunerRepository.KEY_SF_60HZ_GUARD))) {
+            return getString(R.string.value_disabled);
         }
-        updateInteractiveStates();
+        if (snapshot.guardLocked) return getString(R.string.guard_locked);
+        return getString(R.string.guard_waiting,
+                snapshot.peakRate.isEmpty() ? getString(R.string.value_auto) : snapshot.peakRate,
+                snapshot.minRate.isEmpty() ? getString(R.string.value_unknown) : snapshot.minRate);
+    }
+
+    private String memoryText(TunerRepository.Snapshot snapshot) {
+        return snapshot.availableMemory.isEmpty() ? getString(R.string.value_unknown)
+                : getString(R.string.memory_format, snapshot.availableMemory, snapshot.usedSwap);
     }
 
     private void renderSnapshot(TunerRepository.Snapshot snapshot) {
@@ -675,8 +573,8 @@ public final class MainActivity extends AppCompatActivity {
             statusMessage.setText(R.string.status_module_disabled_msg);
         } else {
             statusIcon.setImageResource(R.drawable.ic_check_circle);
-            statusTitle.setText(R.string.status_ready_title);
-            statusMessage.setText(R.string.status_ready_msg);
+            statusTitle.setText(snapshot.paused ? R.string.status_paused_title : R.string.status_ready_title);
+            statusMessage.setText(snapshot.paused ? R.string.status_paused_msg : R.string.status_ready_msg);
         }
 
         if (!snapshot.rootAvailable) {
@@ -697,18 +595,18 @@ public final class MainActivity extends AppCompatActivity {
                         getString(R.string.value_disabled)
                 ));
             } else {
-                metricModule.setText(snapshot.moduleVersion.isEmpty() ? "installed" : snapshot.moduleVersion);
+                metricModule.setText(snapshot.moduleVersion.isEmpty() ? getString(R.string.value_installed) : snapshot.moduleVersion);
             }
             metricWatchdog.setText(snapshot.watchdogState.isEmpty() ? getString(R.string.value_unknown) : snapshot.watchdogState);
             metricTemp.setText(snapshot.backTempText.isEmpty() ? getString(R.string.value_unknown) : snapshot.backTempText);
             metricCpuMax.setText(snapshot.cpuMaxText.isEmpty() ? getString(R.string.value_unknown) : snapshot.cpuMaxText);
-            metricGuard.setText(snapshot.guardStateText.isEmpty() ? getString(R.string.value_unknown) : snapshot.guardStateText);
+            metricGuard.setText(guardText(snapshot));
             metricMounts.setText(snapshot.mountsText.isEmpty() ? getString(R.string.value_unknown) : snapshot.mountsText);
-            metricMemory.setText(snapshot.memoryText.isEmpty() ? getString(R.string.value_unknown) : snapshot.memoryText);
+            metricMemory.setText(memoryText(snapshot));
         }
 
         softRebootBanner.setVisibility(
-                softRebootSuggested && snapshot.rootAvailable && snapshot.moduleInstalled ? View.VISIBLE : View.GONE
+                session.suggestReboot && snapshot.rootAvailable && snapshot.moduleInstalled ? View.VISIBLE : View.GONE
         );
 
         if (snapshot.rootAvailable && snapshot.liveMaxCachedText != null && !snapshot.liveMaxCachedText.isEmpty()) {
@@ -750,7 +648,9 @@ public final class MainActivity extends AppCompatActivity {
             suppressSwitchEvents = false;
         }
 
-        if (snapshot.lastLog != null && !snapshot.lastLog.isEmpty()) {
+        if (session.lastArtResult != null) {
+            appendLogBanner(artSummary(session.lastArtResult));
+        } else if (snapshot.lastLog != null && !snapshot.lastLog.isEmpty()) {
             logText.setText(snapshot.lastLog);
         } else {
             logText.setText(R.string.log_empty);
@@ -769,8 +669,8 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void updateInteractiveStates() {
-        boolean canControlModule = !controlBusy && latestSnapshot.rootAvailable
-                && latestSnapshot.moduleInstalled && !latestSnapshot.moduleDisabled;
+        boolean controlBusy = session.busyMessage != 0;
+        boolean canControlModule = session.canApply();
         for (RowHolder holder : featureRows.values()) {
             holder.toggle.setEnabled(canControlModule);
             holder.root.setAlpha(canControlModule ? 1.0f : 0.5f);
@@ -778,9 +678,9 @@ public final class MainActivity extends AppCompatActivity {
 
         for (TunerRepository.BloatPackageSpec spec : TunerRepository.BLOAT_PACKAGES) {
             RowHolder holder = bloatRows.get(spec.packageName);
-            TunerRepository.BloatPackageState state = latestSnapshot.bloatStates.get(spec.packageName);
+            TunerRepository.BloatPackageState state = session.snapshot.bloatStates.get(spec.packageName);
             if (holder != null) {
-                boolean canToggle = !controlBusy && latestSnapshot.rootAvailable
+                boolean canToggle = !controlBusy && session.snapshot.rootAvailable
                         && state != null && state.installed && !state.lockedDefaultHome;
                 holder.toggle.setEnabled(canToggle);
                 holder.root.setAlpha(canToggle ? 1.0f : 0.5f);
@@ -789,9 +689,12 @@ public final class MainActivity extends AppCompatActivity {
 
         refreshButton.setEnabled(!controlBusy);
         reapplyButton.setEnabled(canControlModule);
-        softRebootButton.setEnabled(!controlBusy && latestSnapshot.rootAvailable);
-        trimMemoryButton.setEnabled(!controlBusy && latestSnapshot.rootAvailable);
-        boolean canSelectCached = !controlBusy && latestSnapshot.rootAvailable;
+        softRebootButton.setEnabled(!controlBusy && session.snapshot.rootAvailable);
+        trimMemoryButton.setEnabled(!controlBusy && session.snapshot.rootAvailable);
+        findViewById(R.id.bannerSoftRebootButton).setEnabled(!controlBusy && session.snapshot.rootAvailable);
+        findViewById(R.id.restoreButton).setEnabled(!controlBusy && session.snapshot.rootAvailable
+                && session.snapshot.moduleInstalled && session.snapshot.supportsRestore);
+        boolean canSelectCached = canControlModule;
         for (int i = 0; i < maxCachedChipGroup.getChildCount(); i++) {
             maxCachedChipGroup.getChildAt(i).setEnabled(canSelectCached);
         }
@@ -799,7 +702,7 @@ public final class MainActivity extends AppCompatActivity {
     }
 
     private void updateArtButtons() {
-        boolean canRunArt = !artBusy && latestSnapshot.rootAvailable;
+        boolean canRunArt = !session.artBusy() && session.snapshot.rootAvailable;
         artBgDexoptButton.setEnabled(canRunArt);
         artSpeedProfileButton.setEnabled(canRunArt);
     }

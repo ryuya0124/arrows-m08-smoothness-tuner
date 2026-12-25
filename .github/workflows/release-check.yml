@@ -19,6 +19,8 @@ jobs:
           done
       - name: Validate update.json
         run: python3 -m json.tool update.json > /dev/null
+      - name: Test module and packaging
+        run: python3 scripts/test_module.py
       - name: Build module ZIP
         run: python3 scripts/build-zip.py
 
@@ -31,5 +33,5 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build and lint companion app
-        run: ./gradlew assembleRelease lintRelease
+      - name: Test, build and lint companion app
+        run: ./gradlew testDebugUnitTest assembleRelease lintRelease

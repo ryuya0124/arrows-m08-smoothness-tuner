@@ -3,13 +3,15 @@ package net.ryuya_dev.m08tuner;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -50,6 +52,14 @@ public final class TunerRepository {
     private static final String CONF_DIR = "/data/adb/m08_smooth_tune";
     private static final String CONF_FILE = CONF_DIR + "/config.conf";
 
+    private static final String APPLY = "sh " + MOD_DIR + "/apply.sh";
+    private static final String MODULE_BLOCKED = "[ -e " + MOD_DIR + "/disable ] || [ -e "
+            + MOD_DIR + "/remove ] || [ -e " + MOD_DIR + "/.uninstalling ]";
+    private static final String CHECK_MODULE = "if " + MODULE_BLOCKED + " || [ ! -f "
+            + MOD_DIR + "/apply.sh ]; then exit 3; fi; ";
+    private static final String CURRENT_MODULE = "[ -f " + MOD_DIR + "/common.sh ] && [ -f "
+            + MOD_DIR + "/persistent.sh ]";
+
     private static final String AOSP_IDLE_CONST =
             "light_after_inactive_to=180000,light_idle_to=300000,light_max_idle_to=900000,"
                     + "inactive_to=1800000,sensing_to=240000,locating_to=30000,motion_inactive_to=600000,"
@@ -57,9 +67,6 @@ public final class TunerRepository {
                     + "idle_to=3600000,max_idle_to=21600000,min_time_to_alarm=3600000";
 
     private static final Pattern PATTERN_ART_CANCEL = Pattern.compile("pm art cancel ([A-Za-z0-9-]+)");
-    private static final Pattern PATTERN_COMPILE_PKG = Pattern.compile("^\\[([a-zA-Z0-9._-]+)]$");
-    private static final Pattern PATTERN_LOGCAT_PKG = Pattern.compile("\\[packageName\\s*=\\s*([^\\]]+)\\]");
-    private static final Pattern PATTERN_LOGCAT_STATUS = Pattern.compile("status=([A-Z_]+)");
 
     /**
      * 画面上の配置セクション。
@@ -189,74 +196,88 @@ public final class TunerRepository {
         void onProgress(ArtProgress progress);
     }
 
-    @FunctionalInterface
-    interface CancelCommandRunner {
-        void run(String command);
+    enum ArtState {
+        PREPARING, RUNNING, CANCEL_REQUESTED, FINISHING, COMPLETED, ABORTED, FAILED
     }
 
-    /**
-     * 実行中の ART 最適化を安全にキャンセルするためのハンドル。
-     */
+    @FunctionalInterface
+    interface CancelCommandRunner {
+        boolean run(String command);
+    }
+
+    /** 開始判定とキャンセル受付を直列化し、終了したジョブへの要求を拒否する。 */
     public static final class ArtCancelHandle {
-        private final boolean fullSpeedProfile;
-        private final CancelCommandRunner cancelCommandRunner;
-        private final Object lock = new Object();
-        private final AtomicBoolean cancelled = new AtomicBoolean(false);
-        private final AtomicBoolean cancelSent = new AtomicBoolean(false);
-        private String jobId = "";
+        private static final Executor DISPATCHER = Executors.newSingleThreadExecutor(task -> {
+            Thread thread = new Thread(task, "m08-art-cancel-dispatch");
+            thread.setDaemon(true);
+            return thread;
+        });
+        private final boolean full;
+        private final CancelCommandRunner runner;
+        private ArtState state = ArtState.PREPARING;
+        private volatile CompletableFuture<Boolean> cancellation;
+        private String jobId;
 
-        public ArtCancelHandle(boolean fullSpeedProfile) {
-            this(fullSpeedProfile, command -> RootShell.run(command, 10_000L));
+        public ArtCancelHandle(boolean full) {
+            this(full, command -> {
+                RootShell.Result result = RootShell.run(command, 10_000L);
+                return result.isSuccess() && !result.output.contains("Job not found")
+                        && !result.output.contains("Error:");
+            });
         }
 
-        ArtCancelHandle(boolean fullSpeedProfile, CancelCommandRunner runner) {
-            this.fullSpeedProfile = fullSpeedProfile;
-            this.cancelCommandRunner = runner;
+        ArtCancelHandle(boolean full, CancelCommandRunner runner) {
+            this.full = full;
+            this.runner = runner;
         }
 
-        void setJobId(String newJobId) {
-            if (newJobId == null || !newJobId.matches("[A-Za-z0-9-]+")) {
-                return;
-            }
-            final String idToCancel;
-            synchronized (lock) {
-                jobId = newJobId;
-                idToCancel = fullSpeedProfile && cancelled.get() && cancelSent.compareAndSet(false, true)
-                        ? newJobId : null;
-            }
-            if (idToCancel != null) {
-                // ジョブ ID より先に届いた要求は、出力の読み取りを止めずに送信する。
-                Thread dispatcher = new Thread(
-                        () -> cancelCommandRunner.run("cmd package art cancel " + idToCancel),
-                        "m08-art-cancel-dispatch"
-                );
-                dispatcher.setDaemon(true);
-                dispatcher.start();
-            }
+        synchronized ArtState state() {
+            return state;
         }
 
-        public boolean isCancelled() {
-            return cancelled.get();
+        synchronized boolean begin() {
+            if (state != ArtState.PREPARING) return false;
+            state = ArtState.RUNNING;
+            return true;
         }
 
-        /**
-         * Android ART Service へキャンセル要求を送信する。
-         */
-        public void requestCancel() {
-            String idToCancel = null;
-            synchronized (lock) {
-                cancelled.set(true);
-                if (fullSpeedProfile && !jobId.isEmpty() && cancelSent.compareAndSet(false, true)) {
-                    idToCancel = jobId;
-                }
+        synchronized void setJobId(String id) {
+            if (id == null || !id.matches("[A-Za-z0-9-]+") || jobId != null) return;
+            jobId = id;
+            dispatchIfReady();
+        }
+
+        public synchronized boolean requestCancel() {
+            if (state == ArtState.PREPARING) {
+                state = ArtState.ABORTED;
+            } else if (state == ArtState.RUNNING) {
+                state = ArtState.CANCEL_REQUESTED;
+                dispatchIfReady();
+            } else {
+                return false;
             }
-            if (!fullSpeedProfile) {
-                if (cancelSent.compareAndSet(false, true)) {
-                    cancelCommandRunner.run("cmd package bg-dexopt-job --cancel");
-                }
-            } else if (idToCancel != null) {
-                cancelCommandRunner.run("cmd package art cancel " + idToCancel);
-            }
+            return true;
+        }
+
+        private void dispatchIfReady() {
+            if (state != ArtState.CANCEL_REQUESTED || cancellation != null || (full && jobId == null)) return;
+            String command = full ? "cmd package art cancel " + jobId : "cmd package bg-dexopt-job --cancel";
+            cancellation = CompletableFuture.supplyAsync(() -> runner.run(command), DISPATCHER)
+                    .exceptionally(error -> false);
+        }
+
+        synchronized boolean seal() {
+            boolean requested = state == ArtState.CANCEL_REQUESTED;
+            state = ArtState.FINISHING;
+            return requested;
+        }
+
+        boolean cancelSucceeded() {
+            return cancellation != null && cancellation.join();
+        }
+
+        synchronized void complete(ArtRunResult result) {
+            state = result.cancelled ? ArtState.ABORTED : result.success ? ArtState.COMPLETED : ArtState.FAILED;
         }
     }
 
@@ -270,6 +291,9 @@ public final class TunerRepository {
         public final int processedCount;
         public final int performedCount;
         public final int skippedCount;
+        public final int failedCount;
+        public final int cancelledCount;
+        public final boolean cancelFailed;
         public final ArtStats before;
         public final ArtStats after;
         public final String output;
@@ -281,6 +305,9 @@ public final class TunerRepository {
                 int processedCount,
                 int performedCount,
                 int skippedCount,
+                int failedCount,
+                int cancelledCount,
+                boolean cancelFailed,
                 ArtStats before,
                 ArtStats after,
                 String output
@@ -291,6 +318,9 @@ public final class TunerRepository {
             this.processedCount = processedCount;
             this.performedCount = performedCount;
             this.skippedCount = skippedCount;
+            this.failedCount = failedCount;
+            this.cancelledCount = cancelledCount;
+            this.cancelFailed = cancelFailed;
             this.before = before;
             this.after = after;
             this.output = output;
@@ -308,9 +338,14 @@ public final class TunerRepository {
         public String watchdogState = "";
         public String backTempText = "";
         public String cpuMaxText = "";
-        public String guardStateText = "";
+        public boolean supportsRestore;
+        public boolean paused;
+        public boolean guardLocked;
+        public String peakRate = "";
+        public String minRate = "";
         public String mountsText = "";
-        public String memoryText = "";
+        public String availableMemory = "";
+        public String usedSwap = "";
         public int maxCachedProcesses = 32;
         public String liveMaxCachedText = "";
         public String defaultHomePackage = "";
@@ -394,13 +429,15 @@ public final class TunerRepository {
         cmd.append("echo ROOT=1; ");
         cmd.append("if [ -d ").append(MOD_DIR).append(" ]; then echo MOD=1; ");
         cmd.append("grep '^version=' ").append(MOD_DIR).append("/module.prop 2>/dev/null | head -n 1; ");
-        cmd.append("[ -f ").append(MOD_DIR).append("/disable ] && echo MOD_DIS=1 || echo MOD_DIS=0; ");
+        cmd.append("if ").append(MODULE_BLOCKED).append("; then echo MOD_DIS=1; fi; ");
+        cmd.append("if ").append(CURRENT_MODULE).append("; then echo RESTORE=1; fi; ");
+        cmd.append("[ -f ").append(MOD_DIR).append("/.restored ] && echo PAUSED=1; ");
         cmd.append("wp=$(cat ").append(MOD_DIR).append("/.watch.pid 2>/dev/null); ");
         cmd.append("case \"$wp\" in ''|*[!0-9]*) wp='' ;; esac; ");
         cmd.append("if [ -n \"$wp\" ] && [ -r \"/proc/$wp/cmdline\" ] && ")
                 .append("tr '\\0' ' ' < \"/proc/$wp/cmdline\" 2>/dev/null | grep -q 'watch\\.sh'; ")
                 .append("then echo WATCH=running:$wp; else echo WATCH=stopped; fi; ");
-        cmd.append("[ -f ").append(MOD_DIR).append("/.managed_min_rr ] && echo GUARD_LOCK=1 || echo GUARD_LOCK=0; ");
+        cmd.append("[ -f ").append(CONF_DIR).append("/snapshots/min_refresh_rate ] && echo GUARD_LOCK=1 || echo GUARD_LOCK=0; ");
         cmd.append("else echo MOD=0; echo WATCH=stopped; fi; ");
         cmd.append("grep -q '/vendor/etc/thermal/thermal.conf' /proc/1/mountinfo 2>/dev/null && echo M_THERMAL=1 || echo M_THERMAL=0; ");
         cmd.append("grep -q '/product/etc/app_opt_config-fuji.xml' /proc/1/mountinfo 2>/dev/null && echo M_APPOPT=1 || echo M_APPOPT=0; ");
@@ -412,7 +449,7 @@ public final class TunerRepository {
         cmd.append("dumpsys activity settings 2>/dev/null | sed -n 's/.*CUR_MAX_CACHED_PROCESSES=\\([0-9][0-9]*\\).*/CUR_CACHED=\\1/p' | head -n 1; ");
         cmd.append("echo PEAK=$(settings --user 0 get system peak_refresh_rate </dev/null 2>/dev/null); ");
         cmd.append("echo MIN=$(settings --user 0 get system min_refresh_rate </dev/null 2>/dev/null); ");
-        cmd.append("HOME_CMP=$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1); ");
+        cmd.append("HOME_CMP=$(cmd package resolve-activity --brief --user 0 -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1); ");
         cmd.append("echo HOME=${HOME_CMP%%/*}; ");
         cmd.append("echo ===CONF===; [ -f ").append(CONF_FILE).append(" ] && cat ").append(CONF_FILE).append("; ");
         cmd.append("echo ===PKGS===; pm list packages --user 0 2>/dev/null; ");
@@ -449,7 +486,6 @@ public final class TunerRepository {
         boolean thermalMounted = false;
         boolean appOptMounted = false;
         boolean guardLocked = false;
-        boolean maxCachedFromConf = false;
         Map<String, String> rawConf = new LinkedHashMap<>();
         Map<String, Boolean> installedPackages = new HashMap<>();
         Map<String, Boolean> disabledPackages = new HashMap<>();
@@ -477,6 +513,10 @@ public final class TunerRepository {
                     snapshot.moduleInstalled = true;
                 } else if ("MOD_DIS=1".equals(line)) {
                     snapshot.moduleDisabled = true;
+                } else if ("RESTORE=1".equals(line)) {
+                    snapshot.supportsRestore = true;
+                } else if ("PAUSED=1".equals(line)) {
+                    snapshot.paused = true;
                 } else if (line.startsWith("version=")) {
                     snapshot.moduleVersion = line.substring("version=".length()).trim();
                 } else if (line.startsWith("WATCH=")) {
@@ -529,6 +569,33 @@ public final class TunerRepository {
             }
         }
 
+        applyConfig(snapshot, rawConf);
+
+        snapshot.backTempText = formatTemp(tempRaw);
+        snapshot.cpuMaxText = formatCpuFreq(p0) + " / " + formatCpuFreq(p4) + " / " + formatCpuFreq(p7);
+
+        snapshot.peakRate = formatRefreshRate(peak);
+        snapshot.minRate = formatRefreshRate(min);
+        snapshot.guardLocked = guardLocked && "60Hz".equals(snapshot.minRate);
+        snapshot.mountsText = "thermal:" + (thermalMounted ? "ON" : "OFF")
+                + "  app_opt:" + (appOptMounted ? "ON" : "OFF");
+        snapshot.availableMemory = formatGb(memAvailKb);
+        snapshot.usedSwap = formatGb(swapUsedKb);
+        snapshot.lastLog = logBuilder.toString().trim();
+
+        for (BloatPackageSpec pkgSpec : BLOAT_PACKAGES) {
+            String pkg = pkgSpec.packageName;
+            boolean installed = Boolean.TRUE.equals(installedPackages.get(pkg));
+            boolean disabled = installed && Boolean.TRUE.equals(disabledPackages.get(pkg));
+            boolean isDefaultHome = pkg.equals(snapshot.defaultHomePackage);
+            snapshot.bloatStates.put(pkg, new BloatPackageState(installed, disabled, isDefaultHome));
+        }
+
+        return snapshot;
+    }
+
+    static void applyConfig(Snapshot snapshot, Map<String, String> rawConf) {
+        snapshot.maxCachedProcesses = "0".equals(rawConf.get("memory_diet")) ? 0 : 32;
         // 旧バージョンの統合キーを個別キーへ移行適用した上で、明示的な個別キーで上書きする
         applyLegacyFlag(rawConf, "uclamp_tune", snapshot.featureEnabled, KEY_UCLAMP_RT, KEY_UCLAMP_TOP, KEY_UCLAMP_FG);
         applyLegacyFlag(rawConf, "core_ctl_tune", snapshot.featureEnabled, KEY_CORE_BIG, KEY_CORE_UP);
@@ -544,52 +611,14 @@ public final class TunerRepository {
             } else if (KEY_MAX_CACHED.equals(k)) {
                 try {
                     int parsed = Integer.parseInt(v);
-                    if (VALID_MAX_CACHED.contains(parsed)) {
+                    if (VALID_MAX_CACHED.contains(parsed) && Integer.toString(parsed).equals(v)) {
                         snapshot.maxCachedProcesses = parsed;
-                        maxCachedFromConf = true;
                     }
                 } catch (NumberFormatException ignored) {
                     // 不正値は既定値を維持する
                 }
             }
         }
-
-        snapshot.backTempText = formatTemp(tempRaw);
-        snapshot.cpuMaxText = formatCpuFreq(p0) + " / " + formatCpuFreq(p4) + " / " + formatCpuFreq(p7);
-
-        boolean guardFeatureOn = Boolean.TRUE.equals(snapshot.featureEnabled.get(KEY_SF_60HZ_GUARD));
-        if (!guardFeatureOn) {
-            snapshot.guardStateText = "OFF";
-        } else if (guardLocked) {
-            snapshot.guardStateText = "60Hz ロック中";
-        } else {
-            String peakLabel = (peak.isEmpty() || "null".equals(peak)) ? "自動" : peak.replace(".0", "") + "Hz";
-            String minLabel = (min.isEmpty() || "null".equals(min)) ? "—" : min.replace(".0", "") + "Hz";
-            snapshot.guardStateText = "待機中 (" + peakLabel + " / min:" + minLabel + ")";
-        }
-
-        snapshot.mountsText = "thermal:" + (thermalMounted ? "ON" : "OFF")
-                + "  app_opt:" + (appOptMounted ? "ON" : "OFF");
-        snapshot.memoryText = formatMemorySummary(memAvailKb, swapUsedKb);
-        if (!maxCachedFromConf && !snapshot.liveMaxCachedText.isEmpty()) {
-            try {
-                int liveVal = Integer.parseInt(snapshot.liveMaxCachedText);
-                snapshot.maxCachedProcesses = VALID_MAX_CACHED.contains(liveVal) ? liveVal : 0;
-            } catch (NumberFormatException ignored) {
-                // パース不可時は既定値を使用
-            }
-        }
-        snapshot.lastLog = logBuilder.toString().trim();
-
-        for (BloatPackageSpec pkgSpec : BLOAT_PACKAGES) {
-            String pkg = pkgSpec.packageName;
-            boolean installed = Boolean.TRUE.equals(installedPackages.get(pkg));
-            boolean disabled = installed && Boolean.TRUE.equals(disabledPackages.get(pkg));
-            boolean isDefaultHome = pkg.equals(snapshot.defaultHomePackage);
-            snapshot.bloatStates.put(pkg, new BloatPackageState(installed, disabled, isDefaultHome));
-        }
-
-        return snapshot;
     }
 
     private static void applyLegacyFlag(
@@ -619,7 +648,7 @@ public final class TunerRepository {
         if (!FEATURE_BY_KEY.containsKey(key)) {
             return new RootShell.Result(1, "invalid key", false);
         }
-        return RootShell.run(buildSetFeatureCommand(key, enabled, currentState, currentMaxCached), 30_000L);
+        return RootShell.run(buildSetFeatureCommand(key, enabled, currentState, currentMaxCached), 60_000L);
     }
 
     static String buildSetFeatureCommand(
@@ -628,80 +657,84 @@ public final class TunerRepository {
             Map<String, Boolean> currentState,
             int currentMaxCached
     ) {
+        if (!FEATURE_BY_KEY.containsKey(key)) throw new IllegalArgumentException("key");
         StringBuilder confLines = buildConfigLines(key, enabled, currentState, currentMaxCached);
         StringBuilder fallback = new StringBuilder();
         appendDirectFallback(fallback, key, enabled);
-        return buildApplyCommand(confLines, fallback);
+        return buildApplyCommand(key, enabled ? 1 : 0, confLines, fallback);
     }
 
-    private static String buildApplyCommand(StringBuilder confLines, StringBuilder fallback) {
-        // 旧版向けの追加処理が空でも分岐が成立するよう、先頭に何もしないコマンドを置く。
-        return "TMP_CONF=\"" + CONF_DIR + "/.config.conf.tmp.$$\"; "
-                + "mkdir -p " + CONF_DIR
+    private static String buildApplyCommand(String key, int value, StringBuilder confLines, StringBuilder fallback) {
+        // 現行版は差分だけを渡し、初期作成から適用までの排他と終了コードをモジュールに委ねる。
+        return CHECK_MODULE + "if " + CURRENT_MODULE + "; then exec " + APPLY + " --set " + key + " " + value + "; fi; "
+                // 旧版は差分指定に対応していない。保存用ロックを解放してから旧 apply.sh を呼ぶ。
+                + "lock=" + MOD_DIR + "/.apply.lock; mkdir \"$lock\" || exit 1; "
+                + "TMP_CONF=\"" + CONF_DIR + "/.config.conf.tmp.$$\"; "
+                + "unlock() { rm -f \"$TMP_CONF\" \"$lock/pid\"; rmdir \"$lock\"; }; "
+                + "trap unlock EXIT; echo $$ > \"$lock/pid\" || exit 1; "
+                + CHECK_MODULE + "mkdir -p " + CONF_DIR
                 + " && printf '%s' '" + confLines + "' > \"$TMP_CONF\""
-                + " && chmod 0644 \"$TMP_CONF\""
-                + " && mv -f \"$TMP_CONF\" " + CONF_FILE + "; rc=$?; "
-                + "if [ \"$rc\" -ne 0 ]; then rm -f \"$TMP_CONF\" 2>/dev/null || true; exit \"$rc\"; fi; "
-                + "if [ -f " + MOD_DIR + "/apply.sh ]; then sh " + MOD_DIR + "/apply.sh app-toggle; rc=$?; fi; "
-                + "if [ \"$rc\" -eq 0 ]; then :" + fallback + "; fi; exit \"$rc\"";
+                + " && chmod 0600 \"$TMP_CONF\" && mv -f \"$TMP_CONF\" " + CONF_FILE + " || exit $?; "
+                + "unlock || exit 1; trap - EXIT; " + CHECK_MODULE + APPLY + " app-toggle || exit $?; "
+                + CHECK_MODULE + "rc=0" + fallback + "; exit \"$rc\"";
     }
 
     private static void appendDirectFallback(StringBuilder cmd, String key, boolean enabled) {
         switch (key) {
             case KEY_UCLAMP_RT:
                 cmd.append("; printf ").append(enabled ? "384" : "0")
-                        .append(" > /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null || true");
+                        .append(" > /proc/sys/kernel/sched_util_clamp_min_rt_default 2>/dev/null || rc=$?");
                 break;
             case KEY_UCLAMP_TOP:
                 cmd.append("; printf ").append(enabled ? "1" : "0")
-                        .append(" > /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null || true")
+                        .append(" > /dev/cpuctl/top-app/cpu.uclamp.latency_sensitive 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "15" : "0")
-                        .append(" > /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null || true");
+                        .append(" > /dev/cpuctl/top-app/cpu.uclamp.min 2>/dev/null || rc=$?");
                 break;
             case KEY_UCLAMP_FG:
                 cmd.append("; printf ").append(enabled ? "1" : "0")
-                        .append(" > /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null || true")
+                        .append(" > /dev/cpuctl/foreground/cpu.uclamp.latency_sensitive 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "20" : "0")
-                        .append(" > /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null || true");
+                        .append(" > /dev/cpuctl/foreground/cpu.uclamp.min 2>/dev/null || rc=$?");
                 break;
             case KEY_CORE_BIG:
                 cmd.append("; printf ").append(enabled ? "1" : "0")
-                        .append(" > /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null || true");
+                        .append(" > /sys/devices/system/cpu/cpu7/core_ctl/min_cpus 2>/dev/null || rc=$?");
                 break;
             case KEY_CORE_UP:
                 cmd.append("; printf ").append(enabled ? "70" : "100")
-                        .append(" > /sys/devices/system/cpu/cpu4/core_ctl/up_thres 2>/dev/null || true")
+                        .append(" > /sys/devices/system/cpu/cpu4/core_ctl/up_thres 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "70" : "80")
-                        .append(" > /sys/devices/system/cpu/cpu0/core_ctl/up_thres 2>/dev/null || true");
+                        .append(" > /sys/devices/system/cpu/cpu0/core_ctl/up_thres 2>/dev/null || rc=$?");
                 break;
             case KEY_VM_SWAPPINESS:
                 cmd.append("; printf ").append(enabled ? "40" : "100")
-                        .append(" > /proc/sys/vm/swappiness 2>/dev/null || true");
+                        .append(" > /proc/sys/vm/swappiness 2>/dev/null || rc=$?");
                 break;
             case KEY_VM_VFS_WM:
                 cmd.append("; printf ").append(enabled ? "60" : "100")
-                        .append(" > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || true")
+                        .append(" > /proc/sys/vm/vfs_cache_pressure 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "30" : "95")
-                        .append(" > /proc/sys/vm/watermark_scale_factor 2>/dev/null || true");
+                        .append(" > /proc/sys/vm/watermark_scale_factor 2>/dev/null || rc=$?");
                 break;
             case KEY_ZRAM_PC:
                 cmd.append("; printf ").append(enabled ? "0" : "3")
-                        .append(" > /proc/sys/vm/page-cluster 2>/dev/null || true");
+                        .append(" > /proc/sys/vm/page-cluster 2>/dev/null || rc=$?");
                 break;
             case KEY_VM_DIRTY:
                 cmd.append("; printf ").append(enabled ? "5" : "10")
-                        .append(" > /proc/sys/vm/dirty_background_ratio 2>/dev/null || true")
+                        .append(" > /proc/sys/vm/dirty_background_ratio 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "15" : "20")
-                        .append(" > /proc/sys/vm/dirty_ratio 2>/dev/null || true")
+                        .append(" > /proc/sys/vm/dirty_ratio 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "49152" : "24300")
-                        .append(" > /proc/sys/vm/extra_free_kbytes 2>/dev/null || true")
+                        .append(" > /proc/sys/vm/extra_free_kbytes 2>/dev/null || rc=$?")
                         .append("; printf ").append(enabled ? "10" : "1")
-                        .append(" > /proc/sys/vm/stat_interval 2>/dev/null || true");
+                        .append(" > /proc/sys/vm/stat_interval 2>/dev/null || rc=$?");
                 break;
             case KEY_APP_FREEZER:
                 cmd.append("; settings put global cached_apps_freezer ")
                         .append(enabled ? "enabled" : "device_default")
-                        .append(" </dev/null >/dev/null 2>&1 || true");
+                        .append(" </dev/null >/dev/null 2>&1 || rc=$?");
                 break;
             case KEY_SF_60HZ_DUR:
                 String dur60 = enabled ? "15600000" : "23600000";
@@ -723,14 +756,14 @@ public final class TunerRepository {
                 appendResetProp(cmd, "vendor.debug.sf.dynamic_duration.sf.earlyGl.90", dur90);
                 break;
             case KEY_SLEEP_NOTIF:
-                cmd.append("; cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || true")
-                        .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || true")
-                        .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || true");
+                cmd.append("; cmd deviceidle enable deep </dev/null >/dev/null 2>&1 || rc=$?")
+                        .append("; cmd deviceidle enable light </dev/null >/dev/null 2>&1 || rc=$?")
+                        .append("; settings put global app_standby_enabled 1 </dev/null >/dev/null 2>&1 || rc=$?");
                 if (enabled) {
                     cmd.append("; settings put global device_idle_constants '").append(AOSP_IDLE_CONST)
-                            .append("' </dev/null >/dev/null 2>&1 || true");
+                            .append("' </dev/null >/dev/null 2>&1 || rc=$?");
                 } else {
-                    cmd.append("; settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || true");
+                    cmd.append("; settings delete global device_idle_constants </dev/null >/dev/null 2>&1 || rc=$?");
                 }
                 break;
             default:
@@ -741,7 +774,7 @@ public final class TunerRepository {
     private static void appendResetProp(StringBuilder cmd, String prop, String val) {
         cmd.append("; /data/adb/ksu/bin/resetprop -n ").append(prop).append(' ').append(val)
                 .append(" 2>/dev/null || /data/adb/ksud resetprop ").append(prop).append(' ').append(val)
-                .append(" 2>/dev/null || true");
+                .append(" 2>/dev/null || rc=$?");
     }
 
     /**
@@ -751,19 +784,20 @@ public final class TunerRepository {
         if (!VALID_MAX_CACHED.contains(maxCached)) {
             return new RootShell.Result(1, "invalid max_cached_processes", false);
         }
-        return RootShell.run(buildSetMaxCachedCommand(maxCached, currentState), 30_000L);
+        return RootShell.run(buildSetMaxCachedCommand(maxCached, currentState), 60_000L);
     }
 
     static String buildSetMaxCachedCommand(int maxCached, Map<String, Boolean> currentState) {
+        if (!VALID_MAX_CACHED.contains(maxCached)) throw new IllegalArgumentException("max_cached_processes");
         StringBuilder confLines = buildConfigLines(null, false, currentState, maxCached);
         StringBuilder fallback = new StringBuilder();
         if (maxCached > 0) {
             fallback.append("; device_config put activity_manager max_cached_processes ").append(maxCached)
-                    .append(" </dev/null >/dev/null 2>&1 || true");
+                    .append(" </dev/null >/dev/null 2>&1 || rc=$?");
         } else {
-            fallback.append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || true");
+            fallback.append("; device_config delete activity_manager max_cached_processes </dev/null >/dev/null 2>&1 || rc=$?");
         }
-        return buildApplyCommand(confLines, fallback);
+        return buildApplyCommand(KEY_MAX_CACHED, maxCached, confLines, fallback);
     }
 
     private static StringBuilder buildConfigLines(
@@ -772,16 +806,29 @@ public final class TunerRepository {
             Map<String, Boolean> currentState,
             int maxCached
     ) {
+        Map<String, Boolean> selected = new HashMap<>(currentState);
+        if (overrideKey != null) selected.put(overrideKey, overrideValue);
         StringBuilder confLines = new StringBuilder();
+        // v2.2.x では一つでも OFF の項目があれば、そのグループ全体を OFF に保つ。
+        appendGroup(confLines, selected, "uclamp_tune", KEY_UCLAMP_RT, KEY_UCLAMP_TOP, KEY_UCLAMP_FG);
+        appendGroup(confLines, selected, "core_ctl_tune", KEY_CORE_BIG, KEY_CORE_UP);
+        appendGroup(confLines, selected, "vm_tune", KEY_VM_SWAPPINESS, KEY_VM_VFS_WM);
+        appendGroup(confLines, selected, "memory_diet", KEY_ZRAM_PC, KEY_VM_DIRTY, KEY_APP_FREEZER);
+        appendGroup(confLines, selected, "sf_60hz_timing", KEY_SF_60HZ_DUR, KEY_SF_60HZ_CPU, KEY_SF_LATCH);
         for (FeatureSpec spec : FEATURES) {
-            boolean value = spec.key.equals(overrideKey)
-                    ? overrideValue
-                    : Boolean.TRUE.equals(currentState.get(spec.key));
+            boolean value = Boolean.TRUE.equals(selected.get(spec.key));
             confLines.append(spec.key).append('=').append(value ? '1' : '0').append('\n');
         }
         int safeCached = VALID_MAX_CACHED.contains(maxCached) ? maxCached : 32;
         confLines.append(KEY_MAX_CACHED).append('=').append(safeCached).append('\n');
         return confLines;
+    }
+
+    private static void appendGroup(StringBuilder lines, Map<String, Boolean> selected,
+            String group, String... members) {
+        boolean allEnabled = true;
+        for (String member : members) allEnabled &= Boolean.TRUE.equals(selected.get(member));
+        lines.append(group).append('=').append(allEnabled ? '1' : '0').append('\n');
     }
 
     /**
@@ -795,267 +842,104 @@ public final class TunerRepository {
      * モジュール設定を今すぐ再適用する。
      */
     public RootShell.Result reapplyNow() {
-        String cmd = "if [ -f " + MOD_DIR + "/apply.sh ]; then sh " + MOD_DIR + "/apply.sh app-manual; else exit 1; fi";
-        return RootShell.run(cmd, 30_000L);
+        return RootShell.run(CHECK_MODULE + APPLY + " app-manual", 60_000L);
+    }
+
+    public RootShell.Result restoreAll() {
+        // --restore を無視して全設定を適用する旧モジュールには絶対に渡さない。
+        return RootShell.run(CURRENT_MODULE + " || exit 3; " + APPLY + " --restore", 60_000L);
     }
 
     /**
      * ソフトリブート（SurfaceFlinger + Zygote 再起動）を実行する。
      */
     public RootShell.Result softReboot() {
-        return RootShell.run("setprop ctl.restart surfaceflinger; setprop ctl.restart zygote", 10_000L);
+        return RootShell.run("setprop ctl.restart surfaceflinger && setprop ctl.restart zygote", 10_000L);
     }
 
     /**
-     * 指定の単一パッケージを全既存ユーザー向けに無効化／有効化する（使用中デフォルトホームは保護）。
+     * 指定の単一パッケージをユーザー 0 のみで無効化／有効化する（使用中デフォルトホームは保護）。
      */
     public RootShell.Result setBloatPackageDisabled(String packageName, boolean disable) {
         if (!BLOAT_BY_PKG.containsKey(packageName) || !packageName.matches("[a-zA-Z0-9._]+")) {
             return new RootShell.Result(1, "unknown package", false);
         }
 
-        String action = disable ? "disable-user" : "enable";
-        StringBuilder cmd = new StringBuilder();
-        cmd.append("HOME_CMP=$(cmd package resolve-activity --brief -c android.intent.category.HOME -a android.intent.action.MAIN 2>/dev/null | tail -n 1); ");
-        cmd.append("HOME_PKG=${HOME_CMP%%/*}; ");
-        if (disable) {
-            cmd.append("if [ \"").append(packageName).append("\" = \"$HOME_PKG\" ]; then echo BLOCKED_HOME; exit 2; fi; ");
-        }
-        cmd.append("USERS=$(pm list users 2>/dev/null | sed -n 's/.*UserInfo{\\([0-9][0-9]*\\):.*/\\1/p'); ");
-        cmd.append("[ -z \"$USERS\" ] && USERS=0; ");
-        cmd.append("for u in $USERS; do ");
-        cmd.append("if pm path --user \"$u\" ").append(packageName).append(" >/dev/null 2>&1; then ");
-        cmd.append("pm ").append(action).append(" --user \"$u\" ").append(packageName).append(" >/dev/null 2>&1 || true; ");
-        cmd.append("fi; done");
+        return RootShell.run(packageCommand(packageName, disable), 25_000L);
+    }
 
-        return RootShell.run(cmd.toString(), 25_000L);
+    static String packageCommand(String packageName, boolean disable) {
+        if (!BLOAT_BY_PKG.containsKey(packageName) || !packageName.matches("[a-zA-Z0-9._]+")) {
+            throw new IllegalArgumentException("package");
+        }
+        StringBuilder cmd = new StringBuilder();
+        if (disable) {
+            cmd.append("home=$(cmd package resolve-activity --brief --user 0 -c android.intent.category.HOME ")
+                    .append("-a android.intent.action.MAIN) || exit 1; ")
+                    .append("home=$(printf '%s\\n' \"$home\" | tail -n 1); ")
+                    .append("case \"$home\" in */*) ;; *) exit 1 ;; esac; ")
+                    .append("if [ \"${home%%/*}\" = \"").append(packageName)
+                    .append("\" ]; then echo BLOCKED_HOME; exit 2; fi; ");
+        }
+        return cmd.append("pm ").append(disable ? "disable-user" : "enable")
+                .append(" --user 0 ").append(packageName).append(" || exit $?; ")
+                .append("packages=$(pm list packages ").append(disable ? "-d" : "-e")
+                .append(" --user 0) || exit 1; printf '%s\\n' \"$packages\" | grep -Fxq 'package:")
+                .append(packageName).append("'").toString();
     }
 
     /**
      * ART コンパイル状態（speed / speed-profile 件数と verify 件数）を取得する。
      */
     public ArtStats loadArtStats() {
-        String cmd = "pm art dump 2>/dev/null | grep -oE 'status=[a-z-]+' | sort | uniq -c";
-        RootShell.Result res = RootShell.run(cmd, 45_000L);
-        if (!res.isSuccess()) {
-            return new ArtStats(false, 0, 0);
-        }
-        int optimized = 0;
-        int verify = 0;
-        for (String rawLine : res.output.split("\\r?\\n")) {
-            String line = rawLine.trim();
-            if (line.isEmpty()) {
-                continue;
-            }
-            String[] parts = line.split("\\s+");
-            if (parts.length < 2) {
-                continue;
-            }
-            int count;
-            try {
-                count = Integer.parseInt(parts[0]);
-            } catch (NumberFormatException ignored) {
-                continue;
-            }
-            String status = parts[1];
-            if ("status=speed".equals(status) || "status=speed-profile".equals(status)
-                    || "status=everything".equals(status) || "status=everything-profile".equals(status)) {
-                optimized += count;
-            } else if ("status=verify".equals(status) || "status=run-from-apk".equals(status)) {
-                verify += count;
-            }
-        }
-        return new ArtStats(true, optimized, verify);
+        return ArtTracker.parseStats(RootShell.run("pm art dump", 45_000L));
     }
 
-    /**
-     * リアルタイム進捗を通知しながら ART 事前最適化を実行する。
-     */
-    public ArtRunResult runArtOptimization(
-            boolean fullSpeedProfile,
-            ArtStats knownBefore,
-            ArtProgressListener listener,
-            ArtCancelHandle cancelHandle
-    ) {
-        final long startMs = System.currentTimeMillis();
-        final Object stateLock = new Object();
-        final ArtPhase[] phase = new ArtPhase[]{ArtPhase.PREPARING};
-        final int[] totalCount = new int[]{0};
-        final int[] processedCount = new int[]{0};
-        final int[] performedCount = new int[]{0};
-        final int[] skippedCount = new int[]{0};
-        final String[] currentPackage = new String[]{""};
-        final Set<String> seenPackages = new HashSet<>();
-        final Set<String> performedPackages = new HashSet<>();
-        final AtomicBoolean running = new AtomicBoolean(true);
-
-        Runnable emitProgress = () -> {
-            if (listener == null) {
-                return;
-            }
-            ArtProgress snap;
-            synchronized (stateLock) {
-                long elapsed = Math.max(0L, (System.currentTimeMillis() - startMs) / 1000L);
-                snap = new ArtProgress(
-                        phase[0],
-                        processedCount[0],
-                        totalCount[0],
-                        performedCount[0],
-                        skippedCount[0],
-                        currentPackage[0],
-                        elapsed
-                );
-            }
-            listener.onProgress(snap);
-        };
-
-        emitProgress.run();
-
-        // 経過秒数を毎秒滑らかに更新するタイマースレッド
-        Thread ticker = new Thread(() -> {
-            while (running.get()) {
-                try {
-                    Thread.sleep(1000L);
-                } catch (InterruptedException e) {
-                    return;
-                }
-                if (running.get()) {
-                    emitProgress.run();
-                }
-            }
-        }, "m08-art-ticker");
-        ticker.setDaemon(true);
-        ticker.start();
-
-        ArtStats before = (knownBefore != null && knownBefore.available) ? knownBefore : loadArtStats();
-
-        synchronized (stateLock) {
-            phase[0] = fullSpeedProfile ? ArtPhase.FULL_RUNNING : ArtPhase.BG_RUNNING;
+    static String artCommand(boolean full) {
+        if (full) {
+            return "echo M08_TOTAL=$(pm list packages --user 0 | wc -l); "
+                    + "cmd package compile -m speed-profile --full -v -a";
         }
-        emitProgress.run();
+        // 開始前の最終行を含めないよう、端末の時刻で読み出し開始位置を指定する。
+        return "since=$(/system/bin/date '+%s.%N') || exit 1; "
+                + "logcat -v raw -T \"$since\" -s ArtService:I & logger=$!; "
+                + "cmd package bg-dexopt-job; rc=$?; "
+                + "kill \"$logger\" 2>/dev/null; wait \"$logger\" 2>/dev/null; exit \"$rc\"";
+    }
 
-        String cmd;
-        if (fullSpeedProfile) {
-            cmd = "echo M08_TOTAL=$(pm list packages 2>/dev/null | wc -l | tr -d ' '); "
-                    + "cmd package compile -m speed-profile --full -v -a; RC=$?; "
-                    + "echo M08_PHASE=CLEANUP; "
-                    + "cmd package art cleanup 2>/dev/null || true; "
-                    + "exit $RC";
-        } else {
-            cmd = "logcat -v raw -T 1 -s ArtService:I & LPID=$!; "
-                    + "cmd package bg-dexopt-job; RC=$?; "
-                    + "kill \"$LPID\" 2>/dev/null || true; "
-                    + "wait \"$LPID\" 2>/dev/null || true; "
-                    + "exit $RC";
+    /** 準備が完了した時点でキャンセルを再確認し、再集計に入る前に受付を閉じる。 */
+    public ArtRunResult runArtOptimization(boolean full, ArtStats before,
+            ArtProgressListener listener, ArtCancelHandle handle) {
+        ArtTracker tracker = new ArtTracker(listener);
+        tracker.phase(ArtPhase.PREPARING);
+        if (!handle.begin()) {
+            return tracker.finish(new RootShell.Result(0, "", false), true, false, before, before);
         }
-
-        RootShell.Result res = RootShell.runStreaming(cmd, 600_000L, rawLine -> {
-            String line = rawLine.trim();
-            if (line.isEmpty()) {
-                return;
+        tracker.phase(full ? ArtPhase.FULL_RUNNING : ArtPhase.BG_RUNNING);
+        ScheduledExecutorService ticker = Executors.newSingleThreadScheduledExecutor();
+        ticker.scheduleAtFixedRate(() -> tracker.emit(false), 1, 1, TimeUnit.SECONDS);
+        try {
+            RootShell.Result result = RootShell.runStreaming(artCommand(full), 600_000L, raw -> {
+                String line = raw.trim();
+                Matcher cancel = PATTERN_ART_CANCEL.matcher(line);
+                if (cancel.find()) handle.setJobId(cancel.group(1));
+                tracker.accept(line, full);
+            });
+            boolean requested = handle.seal();
+            boolean cancelFailed = requested && !handle.cancelSucceeded();
+            if (full && !requested && result.isSuccess() && !tracker.abnormal()) {
+                tracker.phase(ArtPhase.CLEANUP);
+                RootShell.Result cleanup = RootShell.run("cmd package art cleanup", 60_000L);
+                if (!cleanup.isSuccess()) result = cleanup;
             }
-            if (cancelHandle != null) {
-                Matcher cancelMatcher = PATTERN_ART_CANCEL.matcher(line);
-                if (cancelMatcher.find()) {
-                    cancelHandle.setJobId(cancelMatcher.group(1));
-                }
-            }
-
-            boolean changed = false;
-            synchronized (stateLock) {
-                if (line.startsWith("M08_TOTAL=")) {
-                    try {
-                        totalCount[0] = Integer.parseInt(line.substring("M08_TOTAL=".length()).trim());
-                        changed = true;
-                    } catch (NumberFormatException ignored) {
-                        // パース失敗時は不定プログレスのまま継続する
-                    }
-                } else if ("M08_PHASE=CLEANUP".equals(line)) {
-                    phase[0] = ArtPhase.CLEANUP;
-                    currentPackage[0] = "";
-                    changed = true;
-                } else if (fullSpeedProfile) {
-                    Matcher pkgMatcher = PATTERN_COMPILE_PKG.matcher(line);
-                    if (pkgMatcher.matches()) {
-                        String pkg = pkgMatcher.group(1);
-                        currentPackage[0] = pkg;
-                        if (seenPackages.add(pkg)) {
-                            processedCount[0] = seenPackages.size();
-                        }
-                        changed = true;
-                    } else if (line.startsWith("Final Status:")) {
-                        if (line.contains("PERFORMED")) {
-                            performedCount[0]++;
-                            changed = true;
-                        } else if (line.contains("SKIPPED")) {
-                            skippedCount[0]++;
-                            changed = true;
-                        }
-                    }
-                } else {
-                    Matcher pkgMatcher = PATTERN_LOGCAT_PKG.matcher(line);
-                    if (pkgMatcher.find()) {
-                        String pkg = pkgMatcher.group(1).trim();
-                        currentPackage[0] = pkg;
-                        boolean isNewPkg = seenPackages.add(pkg);
-                        processedCount[0] = seenPackages.size();
-
-                        Matcher stMatcher = PATTERN_LOGCAT_STATUS.matcher(line);
-                        if (stMatcher.find()) {
-                            String st = stMatcher.group(1);
-                            if ("PERFORMED".equals(st)) {
-                                if (performedPackages.add(pkg)) {
-                                    performedCount[0] = performedPackages.size();
-                                    if (!isNewPkg && skippedCount[0] > 0) {
-                                        skippedCount[0]--;
-                                    }
-                                }
-                            } else if ("SKIPPED".equals(st) && isNewPkg && !performedPackages.contains(pkg)) {
-                                skippedCount[0]++;
-                            }
-                        }
-                        changed = true;
-                    }
-                }
-            }
-
-            if (changed) {
-                emitProgress.run();
-            }
-        });
-
-        synchronized (stateLock) {
-            phase[0] = ArtPhase.RECOUNTING;
-            currentPackage[0] = "";
+            tracker.phase(ArtPhase.RECOUNTING);
+            ArtStats after = loadArtStats();
+            ArtRunResult summary = tracker.finish(result, requested, cancelFailed, before, after);
+            handle.complete(summary);
+            return summary;
+        } finally {
+            ticker.shutdown();
         }
-        emitProgress.run();
-
-        ArtStats after = loadArtStats();
-        running.set(false);
-        ticker.interrupt();
-
-        long elapsedSec = Math.max(1L, (System.currentTimeMillis() - startMs) / 1000L);
-        boolean wasCancelled = cancelHandle != null && cancelHandle.isCancelled();
-        int finalProcessed;
-        int finalPerformed;
-        int finalSkipped;
-        synchronized (stateLock) {
-            finalProcessed = processedCount[0];
-            finalPerformed = performedCount[0];
-            finalSkipped = skippedCount[0];
-        }
-
-        return new ArtRunResult(
-                res.isSuccess() && !wasCancelled,
-                wasCancelled,
-                elapsedSec,
-                finalProcessed,
-                finalPerformed,
-                finalSkipped,
-                before,
-                after,
-                res.output.trim()
-        );
     }
 
     private static String formatTemp(String milliCelsius) {
@@ -1082,17 +966,15 @@ public final class TunerRepository {
         }
     }
 
-    private static String formatMemorySummary(String memAvailKb, String swapUsedKb) {
-        if (memAvailKb == null || memAvailKb.isEmpty()) {
-            return "—";
-        }
+    static String formatRefreshRate(String value) {
+        if (value == null || !value.matches("[0-9]+(?:\\.[0-9]+)?")) return "";
+        return value.replaceFirst("\\.0+$", "") + "Hz";
+    }
+
+    private static String formatGb(String kb) {
         try {
-            double availGb = Double.parseDouble(memAvailKb) / (1024.0 * 1024.0);
-            double swapGb = (swapUsedKb == null || swapUsedKb.isEmpty())
-                    ? 0.0
-                    : Math.max(0.0, Double.parseDouble(swapUsedKb) / (1024.0 * 1024.0));
-            return String.format(Locale.US, "空き %.1fG / ZRAM %.1fG", availGb, swapGb);
-        } catch (NumberFormatException e) {
+            return String.format(Locale.US, "%.1f", Math.max(0L, Long.parseLong(kb)) / (1024.0 * 1024.0));
+        } catch (NumberFormatException ignored) {
             return "—";
         }
     }

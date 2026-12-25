@@ -25,40 +25,24 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
 | ホーム（fjhome）p99 / Missed Vsync | 20 ms / 1 | **13 ms / 0** | **-35% / ゼロ** |
 | 背面温度（`back_temp`）変化 | +0.39 ℃ | **±0.00 ℃** | 発熱増なし |
 
-## 機能一覧（すべて専用アプリから個別 ON/OFF 可能）
+## 設定アプリでできること
 
-設定は `/data/adb/m08_smooth_tune/config.conf` に保存され、既存機能も含めて **全 12 項目を個別に ON/OFF** できます。OFF にした項目は即座に標準値へ復元されます。
+`/data/adb/m08_smooth_tune/config.conf` に **20 個のスイッチと 6 段階のキャッシュプロセス上限** を保存します。常駐アプリの管理と ART 最適化は別の操作です。
 
-### 1. 基本パフォーマンス最適化（既存機能）
+### 1. CPU・スケジューラとメモリ（各 5 項目）
 
-1. **`uclamp` 最適化** (`uclamp_tune`)
-   - `sched_util_clamp_min_rt_default=384`、`top-app`（`latency_sensitive=1`, `min=15`）、`foreground`（`latency_sensitive=1`, `min=20`）
-2. **Big / Medium コア移行性改善** (`core_ctl_tune`)
-   - `cpu7/core_ctl/min_cpus=1` で Big コア隔離を解除し、`cpu4` / `cpu0` の `up_thres` を `70` へ調整
-3. **メモリ・ZRAM スワップ適正化** (`vm_tune`)
-   - RAM 12GB 向けに `swappiness=40`、`vfs_cache_pressure=60`、`watermark_scale_factor=30` へ調整
-4. **メモリダイエット強化** (`memory_diet`)
-   - ZRAM 先読み停止（`page-cluster=0`）・キャッシュプロセス上限 `80 → 32`・`cached_apps_freezer=enabled` により ZRAM 消費と無駄な常駐メモリを大幅削減（アプリからワンタップのキャッシュ整理 `am kill-all` も実行可能）
-5. **常温 CPU サーマルキャップ緩和** (`thermal_cap_relax`)
-   - `/vendor/etc/thermal/thermal.conf` の常温 10℃ / 36℃ キャップのみバインドマウントで緩和し、常温時の上限を本来の `2.20 / 3.20 / 3.35GHz` へ解放
-   - **ハードウェア保護（`HW_protection=enabled`）・Tj 85℃ 制御・バッテリー／充電／モデム保護・42℃ 以上の段階スロットリングは完全維持**
+- RT スレッド、top-app、foreground の uclamp、Big コアの隔離解除、コア移行しきい値を個別に切り替えられます。
+- スワップ傾向、VFS キャッシュとウォーターマーク、ZRAM 先読み、ダーティキャッシュ、キャッシュアプリの Freezer を調整できます。
+- キャッシュ上限は **16 / 24 / 32 / 48 / 64 / 標準** から選択します。「標準」はモジュールの上限指定を解除します。v2.2.0 の `memory_diet=0` も、明示的な上限指定がなければ標準に移行します。
 
-### 2. 追加軽量化・60Hz / 90Hz 表示最適化・維持
+### 2. サーマル・表示・通知と自動維持（10 項目）
 
-5. **常温アプリ CPU キャップ解除** (`app_opt_cpu_unlock`) ※ソフトリブート後に反映
-   - `/product/etc/app_opt_config-fuji.xml` の `global_limit1/2`（2.3/2.4GHz 常温制限）をバインドマウントで解除（45℃ 以上の高温保護は維持）
-6. **通常アプリ 90Hz 制限解除** (`app_opt_rr_unlock`) ※ソフトリブート後に反映
-   - `base_app` の `<limit rr="90"/>` を 120Hz 化し、120Hz⇄90Hz 切替によるカクつきを軽減
-7. **60Hz 動画 1Hz 誤切替ガード** (`sf_60hz_guard`)
-   - 端末設定が 60Hz のときだけ `min_refresh_rate=60.0` を自動連動し、YouTube 1080p60 等のコマ落ちを防止（120Hz / 自動へ戻すと自動解除）
-8. **60Hz SurfaceFlinger 最適化** (`sf_60hz_timing`) ※ソフトリブート後に反映
-   - 60Hz 描画期限を 23.6ms → 15.6ms へ短縮し、`min_60_mml=180`・`min_60=160`・`debug.sf.latch_unsignaled=1` を適用
-9. **90Hz SurfaceFlinger 最適化** (`sf_90hz_timing`) ※ソフトリブート後に反映
-   - 90Hz 描画期限を 19.2ms → 13.1ms（MediaTek 標準値）へ復元
-10. **スリープ中通知の AOSP 標準化** (`sleep_notif_fix`)
-    - M08 独自の 60 秒即 Deep Doze タイマーを AOSP 標準（静止約 64 分後・Light 最大 15 分・メンテ 5〜10 分）へ正常化し、省電力を維持しつつ通知遅延を解消
-11. **ソフトリブート後の自動維持** (`soft_reboot_keep`)
-    - 超軽量ウォッチドッグ（`watch.sh`）により、ソフトリブート後も設定を自動維持（フルリブート時は必ず解除）
+- **サーマル** は常温時の CPU 上限を緩和し、36・38・40℃ のしきい値を 37・39・41℃ に変更します。純正ファイルと照合し、42℃ 以上のしきい値が一つでも異なる場合は適用しません。
+- **app_opt** の常温 CPU 制限と通常アプリの 90Hz 制限は個別に解除できます。
+- **60Hz ガード** はユーザー 0 が 60Hz を選択し、最低レートが未設定または 0 の場合だけ 60Hz に固定します。120Hz・自動への切り替えやガードの OFF で、管理中の値だけを元に戻します。
+- **SurfaceFlinger** は 60Hz の描画期限、動画経路の CPU 下限、latch_unsignaled、90Hz の描画期限を個別に調整できます。app_opt と SurfaceFlinger の変更後はソフトリブートしてください。
+- **スリープ中の通知** は Doze のタイマーを AOSP 標準に合わせます。
+- **ソフトリブート後の自動維持** は Android の再起動やカーネル設定のリセットを検出して再適用します。OFF でも 60Hz ガードは独立して監視を続けます。
 
 ### 3. ART 事前最適化（専用アプリ）
 
@@ -67,7 +51,7 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
 
 ### 4. 常駐ブロートウェア個別管理（専用アプリ）
 
-任意で **13 グループ** を個別に無効化／復元できます（**KamiFG・通話・FeliCa・使用中ホームは保護**）：
+一覧を展開すると **29 パッケージ** を 1 件ずつ無効化・再有効化できます。表示と変更はユーザー 0 のみが対象で、既定のホームは保護されます。KamiFG・通話・FeliCa は対象外です。
 
 - FCNT AI（`com.fcnt.aicore`, `com.fcnt.createwithai`, `com.fcnt.aiservices`）
 - Moto PC 連携 / Smart Connect（`com.motorola.mobiledesktop`, `com.motorola.mobiledesktop.core`）
@@ -91,7 +75,18 @@ FCNT arrows Alpha（M08 / MediaTek MT6897）向けの **KernelSU モジュール
 2. KernelSU Manager の「モジュール」タブからモジュール ZIP をインストールします。
 3. 専用設定アプリ APK をインストールし、KernelSU Manager のスーパーユーザー設定で **M08 Smoothness Tuner**（`net.ryuya_dev.m08tuner`）を許可します。
 4. アプリ上から各項目を個別に ON/OFF したり、ART 事前最適化・再適用・ソフトリブートを実行できます。
-   - **ソフトリブート後も自動維持**されます。モジュール効果を完全に外す場合は **フルリブート** または KernelSU Manager からの無効化／アンインストールを行ってください（システム領域は無変更のため安全に復旧できます）。
+
+アプリとモジュールは同じ版を推奨します。v2.2.x のモジュールでは、グループ内の 1 項目でも OFF の場合、再適用時にはグループ全体を OFF にします。
+
+## 設定を元に戻す
+
+**フルリブート後も Android の永続設定は残ります。** 有効なモジュールは起動時にも設定を再適用します。無効化だけでは永続設定は戻りません。
+
+1. root が利用できるうちに、実行ログの下の **「全設定復元」** を押します。無効化・削除予約済みでもモジュールが残っていれば実行できます。root シェルでは `sh /data/adb/modules/m08_smooth_tune/apply.sh --restore` でも実行できます。
+2. 自動適用が停止し、モジュールのマウントを解除します。表示の変更はソフトリブート後に反映されます。選択内容は残り、「今すぐ再適用」、設定変更、KernelSU の Action で再開します。
+3. 使用を終了する場合は復元結果を確認してから KernelSU で無効化・削除してください。削除時にも復元を試みますが、起動中に Android のサービスが利用できない場合は失敗することがあります。
+
+v2.3.3 以降は、初回変更前の `cached_apps_freezer`、`app_standby_enabled`、`device_idle_constants`、`min_refresh_rate`、`max_cached_processes` を `/data/adb/m08_smooth_tune/snapshots/` に記録します。現在値がモジュールの設定値と一致するときだけ元の値に戻し、元が未設定なら削除します。旧版で記録されていない変更前の値は復元できません。常駐アプリの無効化と ART 最適化は復元対象外です。
 
 ## ビルド方法
 

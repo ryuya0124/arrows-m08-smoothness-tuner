@@ -22,27 +22,24 @@ A **KernelSU module** and **Material 3 companion settings app (`net.ryuya_dev.m0
 | Launcher (fjhome) p99 / Missed Vsync | 20 ms / 1 | **13 ms / 0** | **-35% / zero** |
 | Back temperature (`back_temp`) delta | +0.39 °C | **±0.00 °C** | No extra heat |
 
-## Features (All Individually Toggleable ON/OFF)
+## Companion app controls
 
-Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existing and new feature (12 switches total) can be toggled independently via the companion app, cleanly reverting to stock when turned OFF.
+The module saves **20 switches and a six-option cached process limit** in `/data/adb/m08_smooth_tune/config.conf`. ART optimization and resident app management are separate operations.
 
-### 1. Core Performance Tuning (Existing)
+### 1. CPU and memory (five switches each)
 
-1. **`uclamp` optimization** (`uclamp_tune`): Sets `sched_util_clamp_min_rt_default=384`, `top-app` (`latency_sensitive=1`, `min=15`), and `foreground` (`latency_sensitive=1`, `min=20`).
-2. **Core migration** (`core_ctl_tune`): Releases Big core isolation (`cpu7/core_ctl/min_cpus=1`) and adjusts `cpu4`/`cpu0` `up_thres=70`.
-3. **Memory / ZRAM tuning** (`vm_tune`): Sets `vm.swappiness=40`, `vfs_cache_pressure=60`, `watermark_scale_factor=30` for 12GB RAM.
-4. **Memory diet boost** (`memory_diet`): Sets `page-cluster=0`, lowers max cached processes from `80` to `32`, and enables `cached_apps_freezer` (plus one-tap cached process trimming in the companion app).
-5. **Room-temperature thermal cap relaxation** (`thermal_cap_relax`): Bind-mounts a modified `/vendor/etc/thermal/thermal.conf` unlocking room-temperature `10°C`/`36°C` CPU caps to `2.20 / 3.20 / 3.35GHz` while keeping hardware protection (`HW_protection=enabled`), `Tj 85°C`, battery/charger/modem protections, and `>=42°C` throttling completely intact.
+- Adjust uclamp for RT threads, top-app and foreground, Big core isolation and core migration thresholds independently.
+- Control swappiness, VFS cache and watermarks, ZRAM read-ahead, dirty memory and the cached app freezer.
+- Choose **16 / 24 / 32 / 48 / 64 / Default** for the cached process limit. Default releases the module override. The v2.2.0 setting `memory_diet=0` migrates to Default unless an explicit limit exists.
 
-### 2. Extra Lightness, 60Hz / 90Hz Display & Persistence
+### 2. Thermal, display, notifications and persistence (ten switches)
 
-5. **Unlock room-temp app CPU caps** (`app_opt_cpu_unlock`, soft reboot): Unlocks `global_limit1/2` (2.3/2.4GHz) in `/product/etc/app_opt_config-fuji.xml` via bind mount (keeps `45°C` thermal protection).
-6. **Unlock 90Hz base app cap** (`app_opt_rr_unlock`, soft reboot): Raises `<limit rr="90"/>` to `120Hz` to eliminate unnecessary 120Hz⇄90Hz switches.
-7. **60Hz video 1Hz-drop guard** (`sf_60hz_guard`): Syncs `min_refresh_rate=60.0` only while 60Hz mode is selected (auto-cleared when returning to 120Hz/auto).
-8. **60Hz SurfaceFlinger tuning** (`sf_60hz_timing`, soft reboot): Restores 60Hz SF duration (23.6ms → 15.6ms), sets `min_60_mml=180`, `min_60=160`, and `debug.sf.latch_unsignaled=1`.
-9. **90Hz SurfaceFlinger tuning** (`sf_90hz_timing`, soft reboot): Restores 90Hz SF duration (19.2ms → 13.1ms MediaTek default).
-10. **AOSP standard Doze timing** (`sleep_notif_fix`): Replaces M08’s aggressive 60s Deep Doze timers with standard AOSP `device_idle_constants` (~64m stillness before Deep Doze, 15m max Light Doze, 5–10m maintenance windows) while keeping Deep Doze, Light Doze, and App Standby enabled.
-11. **Soft-reboot persistence** (`soft_reboot_keep`): Ultra-lightweight watchdog (`watch.sh`) keeps tuning active across soft reboots; full reboot always clears all module effects.
+- **Thermal tuning** relaxes CPU caps at normal temperatures and moves the 36, 38 and 40°C thresholds to 37, 39 and 41°C. The module rejects changes if any threshold at or above 42°C differs from stock.
+- **app_opt** has separate switches for normal-temperature CPU caps and the 90Hz limit on regular apps.
+- **60Hz guard** sets the minimum to 60Hz only when user 0 selects 60Hz and the previous minimum is unset or zero. Switching to 120Hz or automatic mode, or turning off the guard, restores the minimum if it is still managed.
+- **SurfaceFlinger** has switches for 60Hz frame duration, video CPU policy, latch_unsignaled and 90Hz frame duration. Soft reboot after changing app_opt or SurfaceFlinger settings.
+- **Sleep notifications** use AOSP Doze timers.
+- **Soft-reboot persistence** reapplies tuning when Android restarts or kernel settings reset. The 60Hz guard keeps working independently when this switch is off.
 
 ### 3. ART Pre-optimization (Companion App)
 
@@ -51,7 +48,7 @@ Preferences are stored in `/data/adb/m08_smooth_tune/config.conf`. Every existin
 
 ### 4. Resident Bloatware Manager (Companion App)
 
-Independently disable or re-enable **13 optional resident app groups** (KamiFG, telephony, FeliCa, and active default launcher are protected):
+Expand the list to individually disable or re-enable **29 packages**. Listing, home app protection and changes apply only to user 0. The default home app is protected. KamiFG, telephony and FeliCa are excluded.
 
 - FCNT AI (`com.fcnt.aicore`, `com.fcnt.createwithai`, `com.fcnt.aiservices`)
 - Moto PC Link / Smart Connect (`com.motorola.mobiledesktop`, `com.motorola.mobiledesktop.core`)
@@ -75,6 +72,18 @@ Independently disable or re-enable **13 optional resident app groups** (KamiFG, 
 2. Flash the module ZIP in KernelSU Manager under **Modules**.
 3. Install the companion APK and grant superuser access to **M08 Smoothness Tuner** (`net.ryuya_dev.m08tuner`) in KernelSU Manager.
 4. Toggle individual optimizations, run ART pre-optimization, inspect live status/logs, or trigger a soft reboot right from the app.
+
+Use matching app and module versions. On v2.2.x modules, turning off any member of a group disables the whole group on reapplication.
+
+## Restoring settings
+
+**Persistent Android settings survive a full reboot.** An enabled module reapplies tuning on boot. Disabling it alone leaves persistent values in place.
+
+1. While root is available, tap **Restore all settings** below the log. This works while the module is still installed, even if disabled or marked for removal. From a root shell, run `sh /data/adb/modules/m08_smooth_tune/apply.sh --restore`.
+2. The module pauses automatic tuning and releases its bind mounts. Soft reboot to refresh display settings. Saved preferences remain available. Tap Reapply, change a setting or use the KernelSU Action to resume.
+3. To stop using the module, check the restoration result before disabling or removing it in KernelSU. Uninstall also attempts restoration, which can fail if Android services are unavailable during boot.
+
+Starting with v2.3.3, the module saves the original state of `cached_apps_freezer`, `app_standby_enabled`, `device_idle_constants`, `min_refresh_rate` and `max_cached_processes` under `/data/adb/m08_smooth_tune/snapshots/` before changing each value. It restores a value only if it still matches the module override, deleting the key if it was originally absent. It cannot recover values that older releases never recorded. Disabled apps and ART optimizations are unaffected.
 
 ## Build
 
