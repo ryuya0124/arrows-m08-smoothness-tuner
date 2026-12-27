@@ -4,6 +4,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -57,6 +58,17 @@ setsid() { return 1; }
 owns_script() { [ -n "$1" ] && kill -0 "$1" 2>/dev/null; }
 """
 
+WATCH_STUBS = r"""
+pidof() { echo "pidof $1" >> calls; cat server_pid; }
+wait_android_ready() { echo "ready $1" >> calls; }
+# 実際には待たず、待機ごとに画面や設定の変更を模擬する。最後は監視を停止する。
+sleep() {
+    echo "sleep $1" >> calls
+    step="./wake.$(grep -c '^sleep ' calls)"
+    if [ -f "$step" ]; then . "$step"; else touch "$MODDIR/disable"; fi
+}
+"""
+
 
 class ModuleTest(unittest.TestCase):
     def setUp(self):
@@ -72,8 +84,8 @@ class ModuleTest(unittest.TestCase):
         for path in self.module.glob("*.sh"):
             source = path.read_text().replace("/data/adb/m08_smooth_tune", "./config")
             source = source.replace("/data/system/users/0/settings_system.xml", "./settings_system.xml")
-            for prefix in ("/proc/", "/sys/", "/dev/cpuctl/", "/data/adb/", "/vendor/", "/product/"):
-                source = source.replace(prefix, "./fake" + prefix)
+            # /proc/sys/ の途中にある /sys/ を二重に置換しない。
+            source = re.sub(r"/(?:proc|sys|dev/cpuctl|data/adb|vendor|product)/", r"./fake\g<0>", source)
             if path.name == "common.sh":
                 source += STUBS
             path.write_text(source)
@@ -88,6 +100,31 @@ class ModuleTest(unittest.TestCase):
 
     def sync(self, status=0):
         self.run_shell("module/apply.sh", "--sync-60hz-guard", status=status)
+
+    def fake_node(self, path, value):
+        node = self.root / "fake" / path.lstrip("/")
+        node.parent.mkdir(parents=True, exist_ok=True)
+        node.write_text(f"{value}\n")
+
+    def run_watch(self, *wake_actions):
+        # 設定の解析とドリフト判定は実物を使い、判定されれば必ず復旧対象になる値を用意する。
+        common = self.module / "common.sh"
+        source = common.read_text().replace("load_config() {", "load_config() {\n    echo load >> calls")
+        common.write_text(source + WATCH_STUBS)
+        (self.module / "apply.sh").write_text('echo "$1" >> calls\n')
+        self.fake_node("/proc/sys/kernel/sched_util_clamp_min_rt_default", 0)
+        (self.root / "fake/proc/123").mkdir()
+        (self.root / "server_pid").write_text("123\n")
+        # ファイルシステムの時刻精度にかかわらず、最初のスタンプより確実に古くする。
+        disabled = self.root / "disabled.conf"
+        disabled.write_text(FLAGS)
+        for path in (self.file, self.config, disabled):
+            os.utime(path, (100000, 100000))
+        for index, action in enumerate(wake_actions, 1):
+            (self.root / f"wake.{index}").write_text(action + "\n")
+        self.run_shell("module/watch.sh")
+        self.assertEqual(list(self.module.glob(".watch*")), [])
+        return (self.root / "calls").read_text().splitlines()
 
     def test_guard_only_and_restore(self):
         self.file.write_text("soft_reboot_keep=0\nsf_60hz_guard=1\n")
@@ -191,6 +228,71 @@ class ModuleTest(unittest.TestCase):
                 watch.terminate()
                 watch.wait(timeout=4)
 
+    def test_watch_m08_screen_off_skips_checks_until_wake(self):
+        self.fake_node("/sys/class/leds/lcd-backlight/brightness", 0)
+        self.file.write_text("soft_reboot_keep=1\nsf_60hz_guard=1\n")
+        calls = self.run_watch(
+            'cat disabled.conf > "$CONF_FILE"; touch -t 202001010000 "$CONF_STAMP" "$CONF_FILE"',
+            ":",
+            "echo 128 > fake/sys/class/leds/lcd-backlight/brightness",
+        )
+        self.assertEqual(calls, ["load", "pidof system_server", "sleep 60", "sleep 60", "sleep 60", "load"])
+
+    def test_watch_m08_screen_off_restores_after_soft_reboot(self):
+        self.fake_node("/sys/class/leds/lcd-backlight/brightness", 0)
+        self.file.write_text("soft_reboot_keep=1\nsf_60hz_guard=1\n")
+        calls = self.run_watch(
+            "rmdir fake/proc/123; mkdir fake/proc/456; echo 456 > server_pid",
+            ":", ":", ":", 'touch "$PAUSED"',
+        )
+        self.assertEqual(calls, [
+            "load", "pidof system_server", "sleep 60", "ready 60", "sleep 2", "pidof system_server",
+            "soft-reboot", "sleep 15", "ready 60", "soft-reboot-settle", "sleep 60", "sleep 60",
+        ])
+
+    def test_watch_screen_on_caches_config_and_reloads_equal_timestamp(self):
+        self.fake_node("/sys/class/leds/lcd-backlight/brightness", 128)
+        self.file.write_text("soft_reboot_keep=1\nsf_60hz_guard=1\n")
+        calls = self.run_watch(
+            ":",
+            'cat disabled.conf > "$CONF_FILE"; touch -t 202001010000 "$CONF_STAMP" "$CONF_FILE"',
+        )
+        self.assertEqual(calls, [
+            "load", "pidof system_server", "sleep 20", "ready 60", "drift-restore",
+            "ready 60", "--sync-60hz-guard", "sleep 20", "load",
+        ])
+
+    def test_watch_uses_only_initial_backlights_and_checks_all_paths(self):
+        self.fake_node("/sys/class/backlight/panel/brightness", 1)
+        self.fake_node("/sys/devices/platform/display/backlight/panel/brightness", 0)
+        self.fake_node("/sys/class/leds/lcd-backlight/brightness", 0)
+        self.file.write_text("soft_reboot_keep=0\nsf_60hz_guard=1\n")
+        calls = self.run_watch(
+            "echo 0 > fake/sys/class/backlight/panel/brightness\n"
+            "mkdir fake/sys/class/leds/new-backlight; echo 1 > fake/sys/class/leds/new-backlight/brightness",
+            "echo 1 > fake/sys/devices/platform/display/backlight/panel/brightness",
+        )
+        self.assertEqual(calls, ["load", "sleep 20", "sleep 60", "ready 60", "--sync-60hz-guard", "sleep 20"])
+
+    def test_watch_missing_backlight_and_replaced_config(self):
+        self.file.write_text("soft_reboot_keep=0\nsf_60hz_guard=1\n")
+        (self.module / ".watch_conf.stamp").touch()
+        # 古い設定ファイルへの差し替えはディレクトリの更新時刻で検出する。
+        calls = self.run_watch('mv disabled.conf "$CONF_FILE"; touch -t 202001010000 "$CONF_STAMP" "$CONF_DIR"')
+        self.assertEqual(calls, ["load", "sleep 20", "load"])
+
+    def test_watch_config_deletion_and_recreation(self):
+        self.file.write_text("soft_reboot_keep=0\nsf_60hz_guard=1\n")
+        # 更新時刻が古いままでも、削除時は既定値に戻し、再作成時は新しい設定を読む。
+        calls = self.run_watch(
+            'rm "$CONF_FILE"; touch -r disabled.conf "$CONF_DIR"',
+            'cp -p disabled.conf "$CONF_FILE"; touch -r disabled.conf "$CONF_DIR"',
+        )
+        self.assertEqual(calls, [
+            "load", "sleep 20", "load", "pidof system_server", "ready 60", "drift-restore",
+            "ready 60", "--sync-60hz-guard", "sleep 20", "load",
+        ])
+
     def test_concurrent_deltas_preserve_both_edits(self):
         (self.root / "slow").touch()
         first = subprocess.Popen(["sh", "module/apply.sh", "--set", "vm_swappiness", "0"], cwd=self.root)
@@ -285,7 +387,7 @@ class ModuleTest(unittest.TestCase):
         apk.parent.mkdir(parents=True)
         apk.touch()
         metadata = apk.with_name("output-metadata.json")
-        for name, code, valid in (("2.3.2", 233, False), ("2.3.3", 232, False), ("2.3.3", 233, True)):
+        for name, code, valid in (("2.3.3", 234, False), ("2.3.4", 233, False), ("2.3.4", 234, True)):
             metadata.write_text(json.dumps({"elements": [
                 {"outputFile": apk.name, "versionName": name, "versionCode": code}
             ]}))
